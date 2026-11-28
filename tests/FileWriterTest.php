@@ -181,4 +181,74 @@ it('restores the previous error handler before invoking user iterators', functio
 
 it('validates option invariants at construction', function (array $args): void {
     expect(fn () => new FileWriteOptions(...$args))->toThrow(InvalidArgumentException::class);
-})->with([['maxBytes' => -1], ['permissions' => 01000], ['directoryPermissions' => -1]]);
+})->with([[['maxBytes' => -1]], [['permissions' => 01000]], [['directoryPermissions' => -1]]]);
+
+
+it('anchors relative paths before invoking the producer', function (): void {
+    $cwd = getcwd();
+    $other = $this->directory . '/other';
+    mkdir($other);
+    chdir($this->directory);
+    try {
+        FileWriter::create('data.bin', 'old');
+        FileWriter::writeAtomic('data.bin', (static function () use ($other): Generator {
+            yield 'a';
+            chdir($other);
+            yield 'b';
+        })());
+        expect(file_get_contents($this->path))->toBe('ab');
+        expect(file_exists($other . '/data.bin'))->toBeFalse();
+    } finally {
+        chdir($cwd);
+    }
+});
+
+it('holds the requested exclusive lock throughout lazy append', function (): void {
+    FileWriter::create($this->path, 'old');
+    $path = $this->path;
+    FileWriter::append($path, (static function () use ($path): Generator {
+        $reader = fopen($path, 'rb');
+        try {
+            $wouldBlock = 0;
+            expect(flock($reader, LOCK_SH | LOCK_NB, $wouldBlock))->toBeFalse();
+            expect($wouldBlock)->toBe(1);
+            yield 'new';
+        } finally {
+            fclose($reader);
+        }
+    })());
+    expect(file_get_contents($path))->toBe('oldnew');
+});
+
+it('rejects hard-linked targets without changing shared data', function (): void {
+    if (DIRECTORY_SEPARATOR !== '/') {
+        $this->markTestSkipped('POSIX file identity is unavailable.');
+    }
+    FileWriter::create($this->path, 'old');
+    $alias = $this->directory . '/alias';
+    if (!link($this->path, $alias)) {
+        $this->markTestSkipped('Hard links are unavailable.');
+    }
+    try {
+        FileWriter::write($alias, 'new');
+        $this->fail('Expected hard-link rejection.');
+    } catch (FileWriteExceptionInterface) {
+        expect(file_get_contents($this->path))->toBe('old');
+    }
+});
+
+it('supports explicit synchronization of a complete file', function (): void {
+    if (!function_exists('fsync')) {
+        $this->markTestSkipped('fsync is unavailable.');
+    }
+    FileWriter::writeAtomic($this->path, 'synced', new FileWriteOptions(sync: true));
+    expect(file_get_contents($this->path))->toBe('synced');
+});
+
+it('rejects a non-string producer chunk without publishing partial data', function (): void {
+    FileWriter::create($this->path, 'old');
+    expect(fn () => FileWriter::writeAtomic($this->path, ['new', 123]))
+        ->toThrow(InvalidArgumentException::class);
+    expect(file_get_contents($this->path))->toBe('old');
+    expect(glob($this->directory . '/.componenta-write-*'))->toBe([]);
+});

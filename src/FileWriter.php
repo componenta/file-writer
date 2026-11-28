@@ -33,7 +33,7 @@ final class FileWriter
         FileWriteLock $lock = FileWriteLock::Exclusive,
         FileWriteOptions $options = new FileWriteOptions(),
     ): void {
-        self::prepare($path, $content, $options);
+        $path = self::prepare($path, $content, $options);
         self::inPlace($path, $content, $lock, $options, false);
     }
 
@@ -50,7 +50,7 @@ final class FileWriter
         FileWriteLock $lock = FileWriteLock::Exclusive,
         FileWriteOptions $options = new FileWriteOptions(),
     ): void {
-        self::prepare($path, $content, $options);
+        $path = self::prepare($path, $content, $options);
         self::inPlace($path, $content, $lock, $options, true);
     }
 
@@ -66,7 +66,7 @@ final class FileWriter
         string|iterable $content,
         FileWriteOptions $options = new FileWriteOptions(),
     ): void {
-        self::prepare($path, $content, $options);
+        $path = self::prepare($path, $content, $options);
         self::publish($path, $content, $options, false);
     }
 
@@ -82,12 +82,12 @@ final class FileWriter
         string|iterable $content,
         FileWriteOptions $options = new FileWriteOptions(),
     ): void {
-        self::prepare($path, $content, $options);
+        $path = self::prepare($path, $content, $options);
         self::publish($path, $content, $options, true);
     }
 
     /** @param string|iterable<string> $content */
-    private static function prepare(string $path, string|iterable $content, FileWriteOptions $options): void
+    private static function prepare(string $path, string|iterable $content, FileWriteOptions $options): string
     {
         if ($path === '' || str_contains($path, "\0")
             || preg_match('~\A[a-z][a-z0-9+.-]*://~i', $path) === 1
@@ -107,10 +107,11 @@ final class FileWriter
         }
 
         $directory = dirname($path);
-        if (!is_dir($directory) && $options->directoryPermissions !== null) {
+        $directoryPermissions = $options->directoryPermissions;
+        if (!is_dir($directory) && $directoryPermissions !== null) {
             try {
                 $created = self::native(
-                    static fn (): bool => mkdir($directory, $options->directoryPermissions, true),
+                    static fn (): bool => mkdir($directory, $directoryPermissions, true),
                     'Unable to create destination directory.',
                 );
             } catch (FileWriteException $failure) {
@@ -124,9 +125,15 @@ final class FileWriter
                 throw new FileWriteException('Unable to create destination directory.');
             }
         }
-        if (!is_dir($directory)) {
+        clearstatcache(true, $directory);
+        $resolved = self::native(static fn () => realpath($directory), 'Unable to resolve destination directory.');
+        if ($resolved === false || !is_dir($resolved)) {
             throw new FileWriteException('Destination directory is unavailable.');
         }
+
+        // Anchor the path before calling a producer; its working-directory changes
+        // must not redirect publication or cleanup. Preserve native parent resolution.
+        return rtrim($resolved, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . basename($path);
     }
 
     /** @param string|iterable<string> $content */
@@ -138,7 +145,21 @@ final class FileWriter
         bool $append,
     ): void {
         $existing = self::inspect($path);
-        $handle = self::open($path, $existing === null ? 'x+b' : ($append ? 'ab' : 'r+b'));
+        if ($existing === null) {
+            try {
+                $handle = self::open($path, 'x+b');
+            } catch (FileWriteException $error) {
+                // A cooperating writer may have created the file in the meantime.
+                // Retry only when a regular destination now exists.
+                $existing = self::inspect($path);
+                if ($existing === null) {
+                    throw $error;
+                }
+                $handle = self::open($path, $append ? 'ab' : 'r+b');
+            }
+        } else {
+            $handle = self::open($path, $append ? 'ab' : 'r+b');
+        }
         $failure = null;
         try {
             self::verify($handle, $path, $existing);
@@ -161,6 +182,7 @@ final class FileWriter
             }
 
             self::writeContents($handle, $content, $options);
+            self::verify($handle, $path, $existing);
         } catch (Throwable $error) {
             $failure = $error;
             throw $error;
@@ -216,6 +238,7 @@ final class FileWriter
                 if (!self::native(static fn (): bool => rename($target, $path), 'Unable to publish file.')) {
                     throw new FileWriteException('Unable to publish file.');
                 }
+                clearstatcache(true, $path);
             }
         } catch (Throwable $error) {
             // The path belongs to us only after successful exclusive open.
@@ -243,6 +266,8 @@ final class FileWriter
     {
         $remaining = $options->maxBytes;
         foreach (is_string($content) ? [$content] : $content as $chunk) {
+            // PHPDoc generics do not enforce the producer's element types.
+            // @phpstan-ignore function.alreadyNarrowedType
             if (!is_string($chunk)) {
                 throw new InvalidArgumentException('Every chunk must be a string.');
             }
