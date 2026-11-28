@@ -447,3 +447,76 @@ it('rejects Windows device names and alternate data streams before opening them'
     }
     expect(file_get_contents($this->path))->toBe('old');
 });
+
+
+it('retains both native publication and cleanup failures without discarding the old file', function (): void {
+    if (DIRECTORY_SEPARATOR !== '/') {
+        $this->markTestSkipped('POSIX directory permissions are unavailable.');
+    }
+    $directory = $this->directory;
+    $path = $this->path;
+    FileWriter::create($path, 'original');
+    chmod($directory, 0500);
+    clearstatcache(true, $directory);
+    try {
+        if (is_writable($directory)) {
+            $this->markTestSkipped('Current identity bypasses directory permissions.');
+        }
+    } finally {
+        chmod($directory, 0700);
+    }
+
+    try {
+        try {
+            FileWriter::writeAtomic($path, (static function () use ($directory): Generator {
+                yield 'replacement';
+                if (!chmod($directory, 0500)) {
+                    throw new RuntimeException('Unable to restrict the fixture directory.');
+                }
+            })());
+            $this->fail('Expected publication and cleanup failures.');
+        } catch (\Componenta\Stdlib\Exception\FileWriteCleanupException $failure) {
+            expect($failure->writeFailure)->toBeInstanceOf(\Componenta\Stdlib\Exception\FileWriteException::class);
+            expect($failure->writeFailure->getPrevious())->toBeInstanceOf(ErrorException::class);
+            expect($failure->getPrevious())->toBeInstanceOf(\Componenta\Stdlib\Exception\FileWriteException::class);
+            expect($failure->getPrevious()->getPrevious())->toBeInstanceOf(ErrorException::class);
+        }
+    } finally {
+        chmod($directory, 0700);
+    }
+
+    expect(file_get_contents($path))->toBe('original');
+    $temporary = glob($directory . '/.componenta-write-*');
+    expect($temporary)->toHaveCount(1);
+    expect(file_get_contents($temporary[0]))->toBe('replacement');
+});
+
+it('rejects a named pipe before opening or consuming the input', function (string $operation): void {
+    if (DIRECTORY_SEPARATOR !== '/' || !function_exists('posix_mkfifo')) {
+        $this->markTestSkipped('POSIX named pipes are unavailable.');
+    }
+    expect(posix_mkfifo($this->path, 0600))->toBeTrue();
+    $input = (static function (): Generator {
+        throw new LogicException('A special file must be rejected before consuming data.');
+        yield '';
+    })();
+
+    expect(fn () => FileWriter::$operation($this->path, $input))
+        ->toThrow(\Componenta\Stdlib\Exception\FileWriteException::class);
+    clearstatcache(true, $this->path);
+    expect(filetype($this->path))->toBe('fifo');
+})->with(['write', 'append', 'appendWithRollback', 'writeAtomic', 'create']);
+
+it('leaves the previous contents and permissions intact if atomic replacement exceeds its byte limit', function (): void {
+    FileWriter::create($this->path, 'previous');
+    $before = fileperms($this->path);
+    expect(fn () => FileWriter::writeAtomic(
+        $this->path,
+        ['ab', 'cde'],
+        new FileWriteOptions(maxBytes: 4),
+    ))->toThrow(FileWriteLimitException::class);
+    clearstatcache(true, $this->path);
+    expect(file_get_contents($this->path))->toBe('previous');
+    expect(fileperms($this->path))->toBe($before);
+    expect(glob($this->directory . '/.componenta-write-*'))->toBe([]);
+});
