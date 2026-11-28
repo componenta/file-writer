@@ -154,6 +154,57 @@ final class FileWriterBench
         }
     }
 
+    #[Bench\ParamProviders('sizes')]
+    public function benchAtomicSmallChunks(array $params): void
+    {
+        $path = sys_get_temp_dir() . '/componenta-writer-bench-' . bin2hex(random_bytes(12));
+        try {
+            FileWriter::writeAtomic($path, (static function () use ($params): Generator {
+                for ($remaining = $params['size']; $remaining > 0;) {
+                    $size = min($remaining, 64);
+                    yield str_repeat('x', $size);
+                    $remaining -= $size;
+                }
+            })());
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }
+
+    #[Bench\ParamProviders('sizes')]
+    public function benchResourceRepeatedSmallWrites(array $params): void
+    {
+        $stream = fopen('php://temp', 'w+b');
+        try {
+            for ($remaining = $params['size']; $remaining > 0;) {
+                $size = min($remaining, 64);
+                \Componenta\Stdlib\ResourceStreamWriter::write($stream, str_repeat('x', $size));
+                $remaining -= $size;
+            }
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    #[Bench\ParamProviders('sizes')]
+    public function benchResourceSmallChunks(array $params): void
+    {
+        $stream = fopen('php://temp', 'w+b');
+        try {
+            \Componenta\Stdlib\ResourceStreamWriter::writeChunks($stream, (static function () use ($params): Generator {
+                for ($remaining = $params['size']; $remaining > 0;) {
+                    $size = min($remaining, 64);
+                    yield str_repeat('x', $size);
+                    $remaining -= $size;
+                }
+            })());
+        } finally {
+            fclose($stream);
+        }
+    }
+
     public function sizes(): iterable
     {
         yield 'small' => ['size' => 128];

@@ -11,6 +11,8 @@ use Componenta\Stdlib\Exception\FileWriteExceptionInterface;
 use Componenta\Stdlib\Exception\FileWriteLimitException;
 use Componenta\Stdlib\Exception\FileWriteLockException;
 use Componenta\Stdlib\Exception\ResourceStreamWriteException;
+use Componenta\Stdlib\Exception\ResourceStreamWriteExceptionInterface;
+use Componenta\Stdlib\Exception\ResourceStreamWriteLimitException;
 use ErrorException;
 use InvalidArgumentException;
 use Random\RandomException;
@@ -399,25 +401,34 @@ final class FileWriter
      */
     private static function writeContents(mixed $handle, string|iterable $content, FileWriteOptions $options): void
     {
-        $remaining = $options->maxBytes;
-        foreach (is_string($content) ? [$content] : $content as $chunk) {
-            // PHPDoc generics do not enforce the producer's element types.
-            // @phpstan-ignore function.alreadyNarrowedType
-            if (!is_string($chunk)) {
-                throw new InvalidArgumentException('Every chunk must be a string.');
+        $producerFailure = null;
+        try {
+            if (is_string($content)) {
+                // prepare() already checks the string's byte limit.
+                ResourceStreamWriter::write($handle, $content);
+            } else {
+                // Mark dependency-shaped exceptions from the producer before
+                // delegating; they are not failures of the writer itself.
+                $guarded = (static function () use ($content, &$producerFailure): \Generator {
+                    try {
+                        yield from $content;
+                    } catch (ResourceStreamWriteExceptionInterface $error) {
+                        $producerFailure = $error;
+                        throw $error;
+                    }
+                })();
+                ResourceStreamWriter::writeChunks($handle, $guarded, $options->maxBytes);
             }
-            $size = strlen($chunk);
-            if ($options->maxBytes !== null && $remaining !== null && $size > $remaining) {
-                throw new FileWriteLimitException($options->maxBytes);
+        } catch (ResourceStreamWriteLimitException $error) {
+            if ($producerFailure === $error) {
+                throw $error;
             }
-            try {
-                ResourceStreamWriter::write($handle, $chunk);
-            } catch (ResourceStreamWriteException $error) {
-                throw new FileWriteException('Unable to write complete file contents.', previous: $error);
+            throw new FileWriteLimitException($error->maxBytes);
+        } catch (ResourceStreamWriteException $error) {
+            if ($producerFailure === $error) {
+                throw $error;
             }
-            if ($remaining !== null) {
-                $remaining -= $size;
-            }
+            throw new FileWriteException('Unable to write complete file contents.', previous: $error);
         }
 
         if (!self::native(static fn (): bool => fflush($handle), 'Unable to flush file.')) {

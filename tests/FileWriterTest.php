@@ -553,6 +553,23 @@ it('does not misclassify a producer exception as an internal dependency failure'
 });
 
 
+
+it('preserves producer limit exceptions rather than translating them into file limits', function (): void {
+    FileWriter::create($this->path, 'original');
+    $producerFailure = new \Componenta\Stdlib\Exception\ResourceStreamWriteLimitException(7);
+    try {
+        FileWriter::writeAtomic($this->path, (static function () use ($producerFailure): Generator {
+            yield 'prefix';
+            throw $producerFailure;
+        })());
+        $this->fail('Expected the original producer failure.');
+    } catch (\Componenta\Stdlib\Exception\ResourceStreamWriteLimitException $failure) {
+        expect($failure)->toBe($producerFailure);
+    }
+    expect(file_get_contents($this->path))->toBe('original');
+    expect(glob($this->directory . '/.componenta-write-*'))->toBe([]);
+});
+
 it('rejects every PHP wrapper scheme before inspecting or creating directories', function (string $scheme): void {
     expect(stream_wrapper_register($scheme, FileWriterWrapperProbe::class))->toBeTrue();
     FileWriterWrapperProbe::$calls = [];
