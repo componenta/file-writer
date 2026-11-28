@@ -132,6 +132,11 @@ final class FileWriter
         if ($options->sync && !function_exists('fsync')) {
             throw new FileWriteException('File synchronization is unavailable.');
         }
+        foreach (['fwrite', 'stream_get_meta_data', 'fflush'] as $function) {
+            if (!function_exists($function)) {
+                throw new FileWriteException('Required native write function is unavailable: ' . $function);
+            }
+        }
 
         $directory = dirname($path);
         $directoryPermissions = $options->directoryPermissions;

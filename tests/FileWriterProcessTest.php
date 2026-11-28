@@ -1,0 +1,218 @@
+<?php
+
+declare(strict_types=1);
+
+use Componenta\Stdlib\Exception\FileWriteLockException;
+use Componenta\Stdlib\FileWriteLock;
+use Componenta\Stdlib\FileWriter;
+
+beforeEach(function (): void {
+    if (DIRECTORY_SEPARATOR !== '/' || !function_exists('proc_open') || !function_exists('stream_select')) {
+        $this->markTestSkipped('POSIX process pipes are unavailable.');
+    }
+
+    $this->directory = sys_get_temp_dir() . '/componenta-write-process-' . bin2hex(random_bytes(12));
+    mkdir($this->directory, 0700);
+    $this->path = $this->directory . '/data.bin';
+});
+
+afterEach(function (): void {
+    if (!isset($this->directory)) {
+        return;
+    }
+    foreach (glob($this->directory . '/{*,.componenta-write-*}', GLOB_BRACE) ?: [] as $file) {
+        unlink($file);
+    }
+    rmdir($this->directory);
+});
+
+it('restores a failed record before an independent process can append', function (): void {
+    FileWriter::create($this->path, "original\n");
+
+    withFileWriterChild(
+        <<<'PHP'
+        require $argv[1];
+        try {
+            \Componenta\Stdlib\FileWriter::appendWithRollback($argv[2], (static function (): Generator {
+                yield "partial";
+                echo "locked\n";
+                fflush(STDOUT);
+                if (fgets(STDIN) !== "abort\n") {
+                    throw new UnexpectedValueException('Invalid parent response.');
+                }
+                throw new LogicException('expected producer failure');
+            })());
+            exit(3);
+        } catch (LogicException $error) {
+            if ($error->getMessage() !== 'expected producer failure') {
+                throw $error;
+            }
+        }
+        echo "rolled back\n";
+        PHP,
+        $this->path,
+        static function (array $pipes, string $path): void {
+            expect(readFileWriterChildLine($pipes[1]))->toBe("locked\n");
+            try {
+                FileWriter::append($path, "wrong\n", FileWriteLock::ExclusiveNonBlocking);
+                throw new RuntimeException('Another process acquired an exclusive lock during rollback-protected append.');
+            } catch (FileWriteLockException $error) {
+                expect($error->wouldBlock)->toBeTrue();
+            }
+
+            fwrite($pipes[0], "abort\n");
+            fflush($pipes[0]);
+            expect(readFileWriterChildLine($pipes[1]))->toBe("rolled back\n");
+            FileWriter::append($path, "next\n");
+            expect(file_get_contents($path))->toBe("original\nnext\n");
+        },
+    );
+});
+
+it('does not expose an incomplete atomic publication to an independent reader', function (): void {
+    FileWriter::create($this->path, 'old');
+
+    withFileWriterChild(
+        <<<'PHP'
+        require $argv[1];
+        \Componenta\Stdlib\FileWriter::writeAtomic($argv[2], (static function (): Generator {
+            yield 'new';
+            echo "partial\n";
+            fflush(STDOUT);
+            if (fgets(STDIN) !== "publish\n") {
+                throw new UnexpectedValueException('Invalid parent response.');
+            }
+            yield ' data';
+        })());
+        echo "published\n";
+        PHP,
+        $this->path,
+        static function (array $pipes, string $path): void {
+            expect(readFileWriterChildLine($pipes[1]))->toBe("partial\n");
+            expect(file_get_contents($path))->toBe('old');
+            fwrite($pipes[0], "publish\n");
+            fflush($pipes[0]);
+            expect(readFileWriterChildLine($pipes[1]))->toBe("published\n");
+            expect(file_get_contents($path))->toBe('new data');
+        },
+    );
+});
+
+it('serializes competing multi-chunk appenders without interleaving or losing records', function (): void {
+    withFileWriterChild(
+        <<<'PHP'
+        require $argv[1];
+        echo "ready\n";
+        fflush(STDOUT);
+        if (fgets(STDIN) !== "start\n") {
+            exit(3);
+        }
+        for ($i = 0; $i < 40; ++$i) {
+            \Componenta\Stdlib\FileWriter::appendWithRollback($argv[2], ['child:', (string) $i, "\n"]);
+        }
+        echo "finished\n";
+        PHP,
+        $this->path,
+        static function (array $pipes, string $path): void {
+            expect(readFileWriterChildLine($pipes[1]))->toBe("ready\n");
+            fwrite($pipes[0], "start\n");
+            fflush($pipes[0]);
+            for ($i = 0; $i < 40; ++$i) {
+                FileWriter::append($path, ['parent:', (string) $i, "\n"]);
+            }
+            expect(readFileWriterChildLine($pipes[1]))->toBe("finished\n");
+
+            $actual = file($path, FILE_IGNORE_NEW_LINES);
+            $expected = [];
+            for ($i = 0; $i < 40; ++$i) {
+                $expected[] = 'parent:' . $i;
+                $expected[] = 'child:' . $i;
+            }
+            sort($actual);
+            sort($expected);
+            expect($actual)->toBe($expected);
+        },
+    );
+});
+
+it('reports an unavailable native operation before mutating the file', function (string $disabled): void {
+    FileWriter::create($this->path, 'preserved');
+
+    withFileWriterChild(
+        <<<'PHP'
+        require $argv[1];
+        if (function_exists($argv[3])) {
+            exit(3);
+        }
+        try {
+            if ($argv[3] === 'fsync') {
+                \Componenta\Stdlib\FileWriter::writeAtomic($argv[2], 'wrong', new \Componenta\Stdlib\FileWriteOptions(sync: true));
+            } else {
+                \Componenta\Stdlib\FileWriter::write($argv[2], 'wrong');
+            }
+        } catch (\Componenta\Stdlib\Exception\FileWriteExceptionInterface) {
+            echo "unavailable\n";
+            exit(0);
+        }
+        exit(4);
+        PHP,
+        $this->path,
+        static function (array $pipes, string $path): void {
+            expect(readFileWriterChildLine($pipes[1]))->toBe("unavailable\n");
+            expect(file_get_contents($path))->toBe('preserved');
+        },
+        ['-d', 'disable_functions=' . $disabled],
+        [$disabled],
+    );
+})->with(['flock', 'ftruncate', 'fsync', 'fwrite', 'stream_get_meta_data', 'fflush']);
+
+/**
+ * Use explicit pipe handshakes rather than sleeps. Bound waits and terminate the
+ * child on failure so a broken lock implementation cannot hang the test suite.
+ */
+function withFileWriterChild(
+    string $script,
+    string $path,
+    Closure $assert,
+    array $phpOptions = [],
+    array $arguments = [],
+): void {
+    $process = proc_open(
+        [PHP_BINARY, ...$phpOptions, '-r', $script, '--', dirname(__DIR__) . '/vendor/autoload.php', $path, ...$arguments],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+    );
+    if (!is_resource($process)) {
+        throw new RuntimeException('Unable to start child PHP process.');
+    }
+
+    $completed = false;
+    try {
+        $assert($pipes, $path);
+        $completed = true;
+    } finally {
+        if (!$completed) {
+            proc_terminate($process);
+        }
+        foreach ($pipes as $pipe) {
+            fclose($pipe);
+        }
+        $exit = proc_close($process);
+    }
+    expect($exit)->toBe(0);
+}
+
+function readFileWriterChildLine(mixed $pipe): string
+{
+    $read = [$pipe];
+    $write = null;
+    $except = null;
+    if (stream_select($read, $write, $except, 10) !== 1) {
+        throw new RuntimeException('Child process did not report its expected state within ten seconds.');
+    }
+    $line = fgets($pipe);
+    if ($line === false) {
+        throw new RuntimeException('Child process terminated before reporting its expected state.');
+    }
+    return $line;
+}
