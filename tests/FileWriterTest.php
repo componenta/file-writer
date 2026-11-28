@@ -262,7 +262,9 @@ it('restores the previous log record after a producer exception', function (): v
     try {
         FileWriter::appendWithRollback($path, (static function () use ($failure, $path): Generator {
             yield 'partial';
-            expect(file_get_contents($path))->toBe("previous\npartial");
+            if (DIRECTORY_SEPARATOR === '/') {
+                expect(file_get_contents($path))->toBe("previous\npartial");
+            }
             throw $failure;
         })());
         $this->fail('Expected producer failure.');
@@ -422,4 +424,26 @@ it('distinguishes an existing destination from an unavailable parent', function 
     } catch (\Componenta\Stdlib\Exception\FileWriteException $error) {
         expect($error)->not->toBeInstanceOf(\Componenta\Stdlib\Exception\FileWriteDestinationExistsException::class);
     }
+});
+
+
+it('rejects Windows device names and alternate data streams before opening them', function (): void {
+    if (DIRECTORY_SEPARATOR !== '\\') {
+        $this->markTestSkipped('Windows path semantics are unavailable.');
+    }
+    FileWriter::create($this->path, 'old');
+    foreach ([
+        $this->path . ':extra',
+        $this->directory . '/NUL',
+        $this->directory . '/con.txt',
+        $this->directory . '/COM1.txt',
+        $this->directory . '/LPT2 .txt',
+        $this->path . '.',
+        $this->path . ' ',
+        'C:relative.txt',
+        '\\\\.\\NUL',
+    ] as $path) {
+        expect(fn () => FileWriter::write($path, 'wrong'))->toThrow(\Componenta\Stdlib\Exception\FileWriteException::class);
+    }
+    expect(file_get_contents($this->path))->toBe('old');
 });

@@ -127,6 +127,18 @@ final class FileWriter
             || (DIRECTORY_SEPARATOR === '\\' && str_ends_with($path, '\\'))) {
             throw new FileWriteException('Expected a local regular file path.');
         }
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $normalized = str_replace('\\', '/', $path);
+            $name = basename($normalized);
+            // Device namespaces, drive-relative names and alternate data
+            // streams do not share ordinary file replacement semantics.
+            if (str_starts_with($normalized, '//./') || str_starts_with($normalized, '//?/')
+                || preg_match('~\A[A-Za-z]:(?!/)~', $normalized) === 1
+                || str_contains($name, ':') || str_ends_with($name, '.') || str_ends_with($name, ' ')
+                || preg_match('~\A(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)(?:[1-9]|\xC2[\xB9\xB2\xB3]))(?:[ .]*\.|\z)~i', $name) === 1) {
+                throw new FileWriteException('Unsupported Windows file name or device path.');
+            }
+        }
         if ($options->permissions !== null && DIRECTORY_SEPARATOR !== '/') {
             throw new InvalidArgumentException('Explicit POSIX file permissions are unsupported on this platform.');
         }

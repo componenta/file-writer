@@ -91,6 +91,69 @@ final class FileWriterBench
         }
     }
 
+    #[Bench\ParamProviders('sizes')]
+    public function benchNativeInPlace(array $params): void
+    {
+        $path = sys_get_temp_dir() . '/componenta-writer-bench-' . bin2hex(random_bytes(12));
+        try {
+            $content = str_repeat('x', $params['size']);
+            if (file_put_contents($path, $content, LOCK_EX) !== strlen($content)) {
+                throw new RuntimeException('Benchmark native write was incomplete.');
+            }
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }
+
+    #[Bench\ParamProviders('sizes')]
+    public function benchNativeAppend(array $params): void
+    {
+        $path = sys_get_temp_dir() . '/componenta-writer-bench-' . bin2hex(random_bytes(12));
+        FileWriter::create($path, 'prefix');
+        try {
+            $content = str_repeat('x', $params['size']);
+            if (file_put_contents($path, $content, FILE_APPEND | LOCK_EX) !== strlen($content)) {
+                throw new RuntimeException('Benchmark native append was incomplete.');
+            }
+        } finally {
+            unlink($path);
+        }
+    }
+
+    #[Bench\ParamProviders('sizes')]
+    public function benchNativeAtomic(array $params): void
+    {
+        $directory = sys_get_temp_dir();
+        $path = $directory . '/componenta-writer-bench-' . bin2hex(random_bytes(12));
+        $temporary = $path . '.tmp';
+        $handle = fopen($temporary, 'xb');
+        if ($handle === false) {
+            throw new RuntimeException('Benchmark temporary file could not be opened.');
+        }
+        try {
+            try {
+                $content = str_repeat('x', $params['size']);
+                if (fwrite($handle, $content) !== strlen($content) || !fflush($handle)) {
+                    throw new RuntimeException('Benchmark temporary write was incomplete.');
+                }
+            } finally {
+                fclose($handle);
+            }
+            if (!rename($temporary, $path)) {
+                throw new RuntimeException('Benchmark publication failed.');
+            }
+        } finally {
+            if (is_file($temporary)) {
+                unlink($temporary);
+            }
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }
+
     public function sizes(): iterable
     {
         yield 'small' => ['size' => 128];
