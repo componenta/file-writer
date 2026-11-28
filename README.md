@@ -49,7 +49,7 @@ Returns nothing on success. Throws `InvalidArgumentException` for invalid input 
 
 `create(string $path, string|iterable $content, FileWriteOptions $options = new FileWriteOptions()): void`
 
-Exclusively creates a previously absent file. An existing destination is never overwritten. The new name may be visible before the write completes. Attempts to remove its own incomplete file on failure. Returns nothing.
+Exclusively creates a previously absent file. An existing destination is never overwritten. An observed existing regular destination causes `FileWriteDestinationExistsException` (a subtype of `FileWriteException`); unavailable or invalid paths are not reported as ordinary conflicts. The new name may be visible before the write completes. Attempts to remove its own incomplete file on failure. Returns nothing.
 
 ### writeAtomic()
 
@@ -99,6 +99,7 @@ All file failures are in `Componenta\Stdlib\Exception`.
 | --- | --- |
 | FileWriteExceptionInterface | Marker for expected file write failures. |
 | FileWriteException | Invalid destination, unavailable file, native operation or publication failure. |
+| FileWriteDestinationExistsException | Exclusive creation encountered an existing regular file. |
 | FileWriteLimitException | The configured byte limit was exceeded; maxBytes exposes the limit. |
 | FileWriteLockException | Requested lock failed; wouldBlock distinguishes reported contention. |
 | FileWriteCleanupException | Both primary operation and rollback or cleanup failed; writeFailure retains the primary error and getPrevious() the cleanup error. |

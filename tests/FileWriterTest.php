@@ -49,7 +49,8 @@ it('creates exclusively without replacing an existing file', function (): void {
     try {
         FileWriter::create($this->path, 'replacement');
         $this->fail('Expected exclusive creation failure.');
-    } catch (FileWriteExceptionInterface) {
+    } catch (\Componenta\Stdlib\Exception\FileWriteDestinationExistsException $error) {
+        expect($error)->toBeInstanceOf(\Componenta\Stdlib\Exception\FileWriteException::class);
         expect(file_get_contents($this->path))->toBe('original');
     }
 });
@@ -393,4 +394,32 @@ it('can replace a writable file without requiring read permission', function ():
         chmod($this->path, 0600);
     }
     expect(file_get_contents($this->path))->toBe('new');
+});
+
+
+it('can append to a new file even when umask initially removes all permissions', function (): void {
+    if (DIRECTORY_SEPARATOR !== '/') {
+        $this->markTestSkipped('POSIX permissions are unavailable.');
+    }
+    $previous = umask(0777);
+    try {
+        FileWriter::append($this->path, 'new');
+    } finally {
+        umask($previous);
+    }
+    expect(file_get_contents($this->path))->toBe('new');
+    clearstatcache(true, $this->path);
+    expect(fileperms($this->path) & 0777)->toBe(0600);
+});
+
+it('distinguishes an existing destination from an unavailable parent', function (): void {
+    FileWriter::create($this->path, 'original');
+    expect(fn () => FileWriter::create($this->path, 'new'))
+        ->toThrow(\Componenta\Stdlib\Exception\FileWriteDestinationExistsException::class);
+    try {
+        FileWriter::create($this->directory . '/missing/file', 'new');
+        $this->fail('Expected unavailable parent failure.');
+    } catch (\Componenta\Stdlib\Exception\FileWriteException $error) {
+        expect($error)->not->toBeInstanceOf(\Componenta\Stdlib\Exception\FileWriteDestinationExistsException::class);
+    }
 });

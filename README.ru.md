@@ -49,7 +49,7 @@ FileWriter::create($authorizedNewPath, 'content', new FileWriteOptions(maxBytes:
 
 `create(string $path, string|iterable $content, FileWriteOptions $options = new FileWriteOptions()): void`
 
-Эксклюзивно создаёт новый файл без замены существующего. Имя может быть доступно до завершения записи. При ошибке пытается удалить только созданный ею незавершённый файл. Ничего не возвращает.
+Эксклюзивно создаёт новый файл без замены существующего. При обнаружении уже существующего обычного файла выбрасывает `FileWriteDestinationExistsException` (наследует `FileWriteException`); недопустимый или недоступный путь не считается обычным конфликтом. Имя может быть доступно до завершения записи. При ошибке пытается удалить только созданный ею незавершённый файл. Ничего не возвращает.
 
 ### writeAtomic()
 
@@ -99,6 +99,7 @@ FileWriter::create($authorizedNewPath, 'content', new FileWriteOptions(maxBytes:
 | --- | --- |
 | FileWriteExceptionInterface | Общий контракт ожидаемых ошибок записи. |
 | FileWriteException | Недопустимая цель, недоступный файл, ошибка штатной операции или публикации. |
+| FileWriteDestinationExistsException | При эксклюзивном создании обнаружен существующий обычный файл. |
 | FileWriteLimitException | Превышение предела; свойство maxBytes содержит предел. |
 | FileWriteLockException | Ошибка блокировки; wouldBlock отличает сообщённую занятость. |
 | FileWriteCleanupException | Ошибка операции и последующего отката или очистки; writeFailure содержит первичную ошибку, getPrevious() — ошибку очистки. |

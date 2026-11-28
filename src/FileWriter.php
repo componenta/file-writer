@@ -6,6 +6,7 @@ namespace Componenta\Stdlib;
 
 use Componenta\Stdlib\Exception\FileWriteCleanupException;
 use Componenta\Stdlib\Exception\FileWriteException;
+use Componenta\Stdlib\Exception\FileWriteDestinationExistsException;
 use Componenta\Stdlib\Exception\FileWriteExceptionInterface;
 use Componenta\Stdlib\Exception\FileWriteLimitException;
 use Componenta\Stdlib\Exception\FileWriteLockException;
@@ -198,6 +199,9 @@ final class FileWriter
             try {
                 $existing = self::stat($handle);
                 self::verifyPath($path, $existing);
+                // Ensure reopening succeeds even with a restrictive process
+                // umask. No payload has been written at this point.
+                self::protect($path, 0o600);
             } catch (Throwable $error) {
                 $openingFailure = $error;
                 throw $error;
@@ -258,7 +262,7 @@ final class FileWriter
     ): void {
         $existing = self::inspect($path);
         if (!$atomic && $existing !== null) {
-            throw new FileWriteException('Destination file already exists.');
+            throw new FileWriteDestinationExistsException('Destination file already exists.');
         }
 
         $target = $path;
@@ -270,7 +274,23 @@ final class FileWriter
             }
         }
 
-        $handle = self::open($target, 'x+b');
+        try {
+            $handle = self::open($target, 'x+b');
+        } catch (FileWriteException $error) {
+            if (!$atomic) {
+                // Do not guess from the system warning. A regular destination
+                // observed after failed exclusive creation is a conflict.
+                try {
+                    $exists = self::inspect($target) !== null;
+                } catch (FileWriteException) {
+                    throw $error;
+                }
+                if ($exists) {
+                    throw new FileWriteDestinationExistsException('Destination file already exists.', previous: $error);
+                }
+            }
+            throw $error;
+        }
         $owned = null;
         $failure = null;
         try {
