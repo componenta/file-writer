@@ -121,7 +121,7 @@ final class FileWriter
     private static function prepare(string $path, string|iterable $content, FileWriteOptions $options): string
     {
         if ($path === '' || str_contains($path, "\0")
-            || preg_match('~\A[a-z][a-z0-9+.-]*://~i', $path) === 1
+            || preg_match('~\A[a-z0-9+.-]+://~i', $path) === 1
             || in_array(basename($path), ['', '.', '..'], true)
             || str_ends_with($path, '/')
             || (DIRECTORY_SEPARATOR === '\\' && str_ends_with($path, '\\'))) {

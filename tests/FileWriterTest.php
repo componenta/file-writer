@@ -551,3 +551,44 @@ it('does not misclassify a producer exception as an internal dependency failure'
     expect(file_get_contents($this->path))->toBe('original');
     expect(glob($this->directory . '/.componenta-write-*'))->toBe([]);
 });
+
+
+it('rejects every PHP wrapper scheme before inspecting or creating directories', function (string $scheme): void {
+    expect(stream_wrapper_register($scheme, FileWriterWrapperProbe::class))->toBeTrue();
+    FileWriterWrapperProbe::$calls = [];
+    try {
+        $path = $scheme . '://parent/file';
+        $options = new FileWriteOptions(directoryPermissions: 0700);
+        foreach (['write', 'append', 'appendWithRollback', 'writeAtomic', 'create'] as $operation) {
+            expect(fn () => FileWriter::$operation($path, 'data', options: $options))
+                ->toThrow(\Componenta\Stdlib\Exception\FileWriteException::class);
+            expect(FileWriterWrapperProbe::$calls)->toBe([]);
+        }
+    } finally {
+        stream_wrapper_unregister($scheme);
+    }
+})->with(['componentawriteprobe', '1componentawriteprobe', '+componentawriteprobe', '.componentawriteprobe', '-componentawriteprobe']);
+
+final class FileWriterWrapperProbe
+{
+    public mixed $context;
+    public static array $calls = [];
+
+    public function url_stat(string $path, int $flags): array|false
+    {
+        self::$calls[] = 'url_stat';
+        return false;
+    }
+
+    public function mkdir(string $path, int $mode, int $options): bool
+    {
+        self::$calls[] = 'mkdir';
+        return true;
+    }
+
+    public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool
+    {
+        self::$calls[] = 'stream_open';
+        return false;
+    }
+}
