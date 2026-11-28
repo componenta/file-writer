@@ -420,11 +420,15 @@ final class FileWriter
                 ResourceStreamWriter::writeChunks($handle, $guarded, $options->maxBytes);
             }
         } catch (ResourceStreamWriteLimitException $error) {
+            // The guarded generator assigns the captured reference during writeChunks().
+            // @phpstan-ignore identical.alwaysFalse
             if ($producerFailure === $error) {
                 throw $error;
             }
             throw new FileWriteLimitException($error->maxBytes);
         } catch (ResourceStreamWriteException $error) {
+            // The guarded generator assigns the captured reference during writeChunks().
+            // @phpstan-ignore identical.alwaysFalse
             if ($producerFailure === $error) {
                 throw $error;
             }
