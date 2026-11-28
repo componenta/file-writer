@@ -46,6 +46,28 @@ try {
     FileWriter::writeAtomic($path, ['atomic', ' replacement']);
     check(FileReader::read($path) === 'atomic replacement', 'Atomic replacement mismatch.');
 
+    // Exercise the current native and PSR-7 write paths across request
+    // boundaries, and read back the exact binary data with both reader APIs.
+    $payload = str_repeat("\0\xffabc", 25000);
+    $chunks = [
+        substr($payload, 0, 65535),
+        '',
+        substr($payload, 65535, 1),
+        substr($payload, 65536),
+    ];
+    FileWriter::writeAtomic($path, $chunks, new \Componenta\Stdlib\FileWriteOptions(maxBytes: strlen($payload)));
+    check(FileReader::read($path, lock: FileReadLock::Shared) === $payload, 'Binary file writer/reader mismatch.');
+    $binaryStream = Utils::streamFor();
+    try {
+        StreamWriter::writeChunks($binaryStream, $chunks, strlen($payload));
+        $binaryPosition = $binaryStream->tell();
+        check(StreamReader::read($binaryStream) === $payload, 'Binary PSR-7 writer/reader mismatch.');
+        check($binaryStream->tell() === $binaryPosition, 'Binary PSR-7 reader changed the caller position.');
+    } finally {
+        $binaryStream->close();
+    }
+
+
     $native = fopen('php://temp', 'w+b');
     if ($native === false) {
         throw new RuntimeException('Cannot create stream fixture.');

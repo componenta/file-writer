@@ -534,3 +534,20 @@ it('leaves the previous contents and permissions intact if atomic replacement ex
     expect(fileperms($this->path))->toBe($before);
     expect(glob($this->directory . '/.componenta-write-*'))->toBe([]);
 });
+
+
+it('does not misclassify a producer exception as an internal dependency failure', function (): void {
+    FileWriter::create($this->path, 'original');
+    $producerFailure = new \Componenta\Stdlib\Exception\ResourceStreamWriteException('Upstream producer failed.');
+    try {
+        FileWriter::writeAtomic($this->path, (static function () use ($producerFailure): Generator {
+            yield 'prefix';
+            throw $producerFailure;
+        })());
+        $this->fail('Expected the original producer failure.');
+    } catch (\Componenta\Stdlib\Exception\ResourceStreamWriteException $failure) {
+        expect($failure)->toBe($producerFailure);
+    }
+    expect(file_get_contents($this->path))->toBe('original');
+    expect(glob($this->directory . '/.componenta-write-*'))->toBe([]);
+});
