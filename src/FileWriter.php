@@ -93,6 +93,8 @@ final class FileWriter
         string|iterable $content,
         FileWriteOptions $options = new FileWriteOptions(),
     ): void {
+        self::requireFunctions('unlink');
+        self::requirePermissions();
         $path = self::prepare($path, $content, $options);
         self::publish($path, $content, $options, false);
     }
@@ -109,6 +111,8 @@ final class FileWriter
         string|iterable $content,
         FileWriteOptions $options = new FileWriteOptions(),
     ): void {
+        self::requireFunctions('rename', 'unlink', 'random_bytes');
+        self::requirePermissions();
         $path = self::prepare($path, $content, $options);
         self::publish($path, $content, $options, true);
     }
@@ -132,15 +136,19 @@ final class FileWriter
         if ($options->sync && !function_exists('fsync')) {
             throw new FileWriteException('File synchronization is unavailable.');
         }
-        foreach (['fwrite', 'stream_get_meta_data', 'fflush'] as $function) {
-            if (!function_exists($function)) {
-                throw new FileWriteException('Required native write function is unavailable: ' . $function);
-            }
+        self::requireFunctions(
+            'fopen', 'fclose', 'fwrite', 'stream_get_meta_data', 'fflush',
+            'realpath', 'lstat', 'fstat', 'clearstatcache', 'set_error_handler',
+            'restore_error_handler',
+        );
+        if ($options->permissions !== null) {
+            self::requirePermissions();
         }
 
         $directory = dirname($path);
         $directoryPermissions = $options->directoryPermissions;
         if (!is_dir($directory) && $directoryPermissions !== null) {
+            self::requireFunctions('mkdir');
             try {
                 $created = self::native(
                     static fn (): bool => mkdir($directory, $directoryPermissions, true),
@@ -180,6 +188,7 @@ final class FileWriter
         $existing = self::inspect($path);
         $created = false;
         if ($existing === null) {
+            self::requirePermissions();
             try {
                 $handle = self::open($path, 'xb');
                 $created = true;
@@ -405,6 +414,22 @@ final class FileWriter
             throw new FileWriteException('Restored file length does not match the original length.');
         }
         self::synchronize($handle, $options);
+    }
+
+    private static function requireFunctions(string ...$functions): void
+    {
+        foreach ($functions as $function) {
+            if (!function_exists($function)) {
+                throw new FileWriteException('Required native write function is unavailable: ' . $function);
+            }
+        }
+    }
+
+    private static function requirePermissions(): void
+    {
+        if (DIRECTORY_SEPARATOR === '/') {
+            self::requireFunctions('chmod');
+        }
     }
 
     private static function requireLock(FileWriteLock $lock): void

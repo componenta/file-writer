@@ -147,6 +147,8 @@ it('reports an unavailable native operation before mutating the file', function 
         try {
             if ($argv[3] === 'fsync') {
                 \Componenta\Stdlib\FileWriter::writeAtomic($argv[2], 'wrong', new \Componenta\Stdlib\FileWriteOptions(sync: true));
+            } elseif (in_array($argv[3], ['rename', 'unlink', 'chmod', 'random_bytes'], true)) {
+                \Componenta\Stdlib\FileWriter::writeAtomic($argv[2], 'wrong');
             } else {
                 \Componenta\Stdlib\FileWriter::write($argv[2], 'wrong');
             }
@@ -164,7 +166,11 @@ it('reports an unavailable native operation before mutating the file', function 
         ['-d', 'disable_functions=' . $disabled],
         [$disabled],
     );
-})->with(['flock', 'ftruncate', 'fsync', 'fwrite', 'stream_get_meta_data', 'fflush']);
+})->with([
+    'flock', 'ftruncate', 'fsync', 'fwrite', 'stream_get_meta_data', 'fflush',
+    'fopen', 'fclose', 'fstat', 'lstat', 'realpath', 'rename', 'unlink',
+    'chmod', 'random_bytes', 'clearstatcache', 'set_error_handler', 'restore_error_handler',
+]);
 
 /**
  * Use explicit pipe handshakes rather than sleeps. Bound waits and terminate the
@@ -216,3 +222,61 @@ function readFileWriterChildLine(mixed $pipe): string
     }
     return $line;
 }
+
+
+it('does not require unused native capabilities for an existing in-place destination', function (): void {
+    FileWriter::create($this->path, 'old');
+
+    withFileWriterChild(
+        <<<'PHP'
+        require $argv[1];
+        \Componenta\Stdlib\FileWriter::write($argv[2], 'replacement');
+        \Componenta\Stdlib\FileWriter::append($argv[2], '!');
+        echo "written\n";
+        PHP,
+        $this->path,
+        static function (array $pipes, string $path): void {
+            expect(readFileWriterChildLine($pipes[1]))->toBe("written\n");
+            expect(file_get_contents($path))->toBe('replacement!');
+        },
+        ['-d', 'disable_functions=rename,unlink,chmod,mkdir,fsync,random_bytes'],
+    );
+});
+
+it('preserves the original file on an actual operating-system write failure', function (string $operation): void {
+    if (!function_exists('posix_setrlimit') || !function_exists('pcntl_signal')
+        || !defined('POSIX_RLIMIT_FSIZE') || !defined('SIGXFSZ')) {
+        $this->markTestSkipped('POSIX file-size resource limits are unavailable.');
+    }
+    FileWriter::create($this->path, 'prior');
+
+    withFileWriterChild(
+        <<<'PHP'
+        require $argv[1];
+        if (!pcntl_signal(SIGXFSZ, SIG_IGN) || !posix_setrlimit(POSIX_RLIMIT_FSIZE, 8, 8)) {
+            exit(5);
+        }
+        try {
+            if ($argv[3] === 'atomic') {
+                \Componenta\Stdlib\FileWriter::writeAtomic($argv[2], str_repeat('x', 32));
+            } else {
+                \Componenta\Stdlib\FileWriter::appendWithRollback($argv[2], str_repeat('x', 32));
+            }
+        } catch (\Componenta\Stdlib\Exception\FileWriteExceptionInterface $error) {
+            if (!$error->getPrevious() instanceof \Componenta\Stdlib\Exception\ResourceStreamWriteException) {
+                throw $error;
+            }
+            echo "native write failure\n";
+            exit(0);
+        }
+        exit(6);
+        PHP,
+        $this->path,
+        static function (array $pipes, string $path): void {
+            expect(readFileWriterChildLine($pipes[1]))->toBe("native write failure\n");
+            expect(file_get_contents($path))->toBe('prior');
+            expect(glob(dirname($path) . '/.componenta-write-*'))->toBe([]);
+        },
+        arguments: [$operation],
+    );
+})->with(['atomic', 'append']);
