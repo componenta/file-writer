@@ -8,6 +8,8 @@ use Componenta\Stdlib\FileWriter;
 use Componenta\Stdlib\FileWriteLock;
 use Componenta\Stdlib\Exception\FileWriteLockException;
 use Componenta\Stdlib\ResourceStreamWriter;
+use Componenta\Stdlib\ResourceStreamReader;
+use Componenta\Stdlib\ResourceStreamReadMode;
 use Componenta\Stdlib\StreamReader;
 use Componenta\Stdlib\StreamWriter;
 use GuzzleHttp\Psr7\Utils;
@@ -89,6 +91,18 @@ try {
     }
     $stream = null;
     try {
+        ResourceStreamWriter::writeChunks($native, $chunks, strlen($payload));
+        $nativePosition = ftell($native);
+        check(ResourceStreamReader::read($native, strlen($payload)) === $payload, 'Binary native stream writer/reader mismatch.');
+        check(ftell($native) === $nativePosition, 'Native reader changed the caller position.');
+        check(ResourceStreamReader::readRange($native, 65535, 3) === substr($payload, 65535, 3), 'Native reader range mismatch.');
+        rewind($native);
+        $nativeChunks = ResourceStreamReader::readChunks($native, 4093, mode: ResourceStreamReadMode::Consume);
+        check($nativeChunks->current() === substr($payload, 0, 4093), 'Native reader first chunk mismatch.');
+        unset($nativeChunks);
+        check(ftell($native) === 4093, 'Native consume mode read beyond the delivered chunk.');
+        rewind($native);
+        ftruncate($native, 0);
         ResourceStreamWriter::writeChunks($native, ['first', "\0"]);
         $stream = Utils::streamFor($native);
         $stream->seek(0, SEEK_END);
@@ -110,6 +124,7 @@ try {
         \Componenta\Stdlib\Exception\StreamExceptionInterface::class,
         \Componenta\Stdlib\Exception\StreamWriteExceptionInterface::class,
         \Componenta\Stdlib\Exception\ResourceStreamWriteExceptionInterface::class,
+        \Componenta\Stdlib\Exception\ResourceStreamReadExceptionInterface::class,
     ] as $contract) {
         check(interface_exists($contract), 'Missing expected exception contract: ' . $contract);
     }
