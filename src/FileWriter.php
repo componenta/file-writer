@@ -286,7 +286,14 @@ final class FileWriter
             }
             throw $failure;
         } finally {
-            self::close($handle, $failure);
+            try {
+                self::close($handle, $failure);
+            } finally {
+                // ftruncate() does not invalidate PHP's cached path metadata.
+                // In particular, a failed replacement or append rollback must
+                // not leave the previous (or transient) size cached.
+                clearstatcache(true, $path);
+            }
         }
     }
 

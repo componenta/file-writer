@@ -592,3 +592,45 @@ final class FileWriterWrapperProbe
         return false;
     }
 }
+
+
+it('exposes the actual file size after an unsuccessful replacement truncates the file', function (): void {
+    FileWriter::create($this->path, 'original');
+    $failure = new LogicException('Producer failed before yielding its first chunk.');
+    $producer = (static function () use ($failure): Generator {
+        throw $failure;
+        yield '';
+    })();
+    expect(filesize($this->path))->toBe(8);
+    try {
+        FileWriter::write($this->path, $producer);
+        $this->fail('Expected the original producer exception.');
+    } catch (LogicException $caught) {
+        expect($caught)->toBe($failure);
+    }
+    // Do not clear the cache here: the writer must invalidate metadata after
+    // mutating the destination, including when the producer throws.
+    expect(filesize($this->path))->toBe(0);
+    expect(file_get_contents($this->path))->toBe('');
+});
+
+it('invalidates transient metadata cached by a producer after append rollback', function (): void {
+    $path = $this->path;
+    FileWriter::create($path, 'original');
+    $failure = new LogicException('Producer failed after appending a prefix.');
+
+    try {
+        FileWriter::appendWithRollback($path, (static function () use ($path, $failure): Generator {
+            yield 'abc';
+            clearstatcache(true, $path);
+            expect(filesize($path))->toBe(11);
+            throw $failure;
+        })());
+        $this->fail('Expected the original producer exception.');
+    } catch (LogicException $caught) {
+        expect($caught)->toBe($failure);
+    }
+
+    expect(filesize($path))->toBe(8);
+    expect(file_get_contents($path))->toBe('original');
+});
