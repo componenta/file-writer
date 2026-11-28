@@ -18,3 +18,12 @@ jobs:
       - run: composer require 'componenta/resource-stream-writer:^1.0@dev' --no-update --no-interaction
       - run: composer install --no-interaction --prefer-dist
       - run: composer check
+      - run: php vendor/bin/phpbench run --revs=1 --iterations=1 --report=aggregate
+      - name: Verify shared namespace and reader/writer interoperability
+        run: |
+          composer config repositories.file-reader vcs https://github.com/componenta/file-reader
+          composer config repositories.stream-reader vcs https://github.com/componenta/stream-reader
+          composer config repositories.stream-writer vcs https://github.com/componenta/stream-writer
+          composer require --dev 'componenta/file-reader:^1.0@dev' 'componenta/stream-reader:^1.0@dev' 'componenta/stream-writer:^1.0@dev' 'guzzlehttp/psr7:^3.6' --no-interaction
+          composer dump-autoload --optimize --strict-ambiguous
+          php integration/coinstall.php
