@@ -172,9 +172,11 @@ final class FileWriter
         bool $rollback = false,
     ): void {
         $existing = self::inspect($path);
+        $created = false;
         if ($existing === null) {
             try {
-                $handle = self::open($path, 'x+b');
+                $handle = self::open($path, 'xb');
+                $created = true;
             } catch (FileWriteException $error) {
                 // A cooperating writer may have created the file in the meantime.
                 // Retry only when a regular destination now exists.
@@ -182,10 +184,27 @@ final class FileWriter
                 if ($existing === null) {
                     throw $error;
                 }
-                $handle = self::open($path, $append ? 'ab' : 'r+b');
+                $handle = self::open($path, $append ? 'ab' : 'cb');
             }
         } else {
-            $handle = self::open($path, $append ? 'ab' : 'r+b');
+            $handle = self::open($path, $append ? 'ab' : 'cb');
+        }
+
+        if ($created && $append) {
+            // Exclusive creation and native append are different PHP open modes.
+            // Reopen the newly created file in append mode; merely seeking to the
+            // end once would allow unlocked concurrent appenders to overwrite data.
+            $openingFailure = null;
+            try {
+                $existing = self::stat($handle);
+                self::verifyPath($path, $existing);
+            } catch (Throwable $error) {
+                $openingFailure = $error;
+                throw $error;
+            } finally {
+                self::close($handle, $openingFailure);
+            }
+            $handle = self::open($path, 'ab');
         }
         $failure = null;
         $originalSize = null;
@@ -194,7 +213,7 @@ final class FileWriter
             self::lock($handle, $lock);
             self::verify($handle, $path, $existing);
 
-            if ($options->permissions !== null || $existing === null) {
+            if ($options->permissions !== null || $created) {
                 self::protect($path, $options->permissions ?? 0o600);
             }
 
@@ -203,14 +222,14 @@ final class FileWriter
                 if (!self::native(static fn (): bool => ftruncate($handle, 0), 'Unable to truncate file.')) {
                     throw new FileWriteException('Unable to truncate file.');
                 }
-            } elseif ($existing === null) {
-                if (self::native(static fn (): int => fseek($handle, 0, SEEK_END), 'Unable to position file.') !== 0) {
-                    throw new FileWriteException('Unable to position file.');
-                }
             }
 
             if ($rollback) {
-                $originalSize = self::stat($handle)['size'];
+                $size = self::stat($handle)['size'];
+                if ($size < 0) {
+                    throw new FileWriteException('Invalid original file length.');
+                }
+                $originalSize = $size;
             }
             self::writeContents($handle, $content, $options);
             self::verify($handle, $path, $existing);
@@ -344,7 +363,10 @@ final class FileWriter
         }
     }
 
-    /** @param resource $handle */
+    /**
+     * @param resource $handle
+     * @param int<0, max> $size
+     */
     private static function restoreLength(mixed $handle, int $size, FileWriteOptions $options): void
     {
         // Keep the exclusive lock until restoration and flushing finish.

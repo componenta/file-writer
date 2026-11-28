@@ -29,13 +29,13 @@ The application authorizes the paths and owns domain-specific coordination, seri
 
 `write(string $path, string|iterable $content, FileWriteLock $lock = FileWriteLock::Exclusive, FileWriteOptions $options = new FileWriteOptions()): void`
 
-Replaces contents in place, creating a file if absent. Existing files are opened for reading and writing, verified and locked before truncation. Returns nothing on success. A failed write can leave an empty or partially written file.
+Replaces contents in place, creating a file if absent. Files are opened for writing without truncation, verified and locked before truncation. Read permission is not required. Returns nothing on success. A failed write can leave an empty or partially written file. A concurrent deletion or replacement may cause a newly created empty file to remain; external namespace changes are outside the guarantee.
 
 ### append()
 
 `append(string $path, string|iterable $content, FileWriteLock $lock = FileWriteLock::Exclusive, FileWriteOptions $options = new FileWriteOptions()): void`
 
-Appends without truncation, creating a file if absent. Existing files use native append mode. Returns nothing. Prior and partially appended bytes remain on failure; no rollback is attempted.
+Appends without truncation, creating a file if absent. Every append uses native append mode, including newly created files. Without a lock, concurrent writers can interleave chunks but append writes do not seek back over existing bytes. Returns nothing. Prior and partially appended bytes remain on failure; no rollback is attempted.
 
 ### appendWithRollback()
 

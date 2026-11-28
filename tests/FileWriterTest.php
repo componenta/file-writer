@@ -363,3 +363,34 @@ it('never deletes another file that replaced its temporary path on POSIX', funct
     expect($files)->toHaveCount(1);
     expect(file_get_contents($files[0]))->toBe('unrelated');
 });
+
+
+it('uses native append for every chunk even when the destination was initially absent', function (): void {
+    $path = $this->path;
+    FileWriter::append($path, (static function () use ($path): Generator {
+        yield 'first';
+        file_put_contents($path, 'middle', FILE_APPEND);
+        yield 'last';
+    })(), FileWriteLock::None);
+
+    expect(file_get_contents($path))->toBe('firstmiddlelast');
+});
+
+it('can replace a writable file without requiring read permission', function (): void {
+    if (DIRECTORY_SEPARATOR !== '/') {
+        $this->markTestSkipped('POSIX permissions are unavailable.');
+    }
+    FileWriter::create($this->path, 'old', new FileWriteOptions(permissions: 0200));
+    clearstatcache(true, $this->path);
+    try {
+        if (is_readable($this->path)) {
+            $this->markTestSkipped('Current identity can read write-only files.');
+        }
+        FileWriter::write($this->path, 'new');
+        clearstatcache(true, $this->path);
+        expect(fileperms($this->path) & 0777)->toBe(0200);
+    } finally {
+        chmod($this->path, 0600);
+    }
+    expect(file_get_contents($this->path))->toBe('new');
+});
