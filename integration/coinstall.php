@@ -57,6 +57,21 @@ try {
     ];
     FileWriter::writeAtomic($path, $chunks, new \Componenta\Stdlib\FileWriteOptions(maxBytes: strlen($payload)));
     check(FileReader::read($path, lock: FileReadLock::Shared) === $payload, 'Binary file writer/reader mismatch.');
+
+    // A lazy reader of the destination must see the previous complete file
+    // until the producer finishes. Its shared lock must be released before
+    // publication on platforms that restrict renaming open files.
+    // Use a byte-wise transformation that does not depend on chunk boundaries.
+    $transformed = (static function () use ($path): Generator {
+        foreach (FileReader::readChunks($path, chunkSize: 4093, lock: FileReadLock::Shared) as $chunk) {
+            yield strtr($chunk, 'abc', 'ABC');
+        }
+    })();
+    FileWriter::writeAtomic($path, $transformed);
+    check(FileReader::read($path) === strtr($payload, 'abc', 'ABC'), 'Lazy same-file atomic transformation mismatch.');
+    FileWriter::write($path, 'after transformation', FileWriteLock::ExclusiveNonBlocking);
+    check(FileReader::read($path) === 'after transformation', 'Reader lock remained held after publication.');
+
     $binaryStream = Utils::streamFor();
     try {
         StreamWriter::writeChunks($binaryStream, $chunks, strlen($payload));
