@@ -140,7 +140,19 @@ it('reports an unavailable native operation before mutating the file', function 
 
     withFileWriterChild(
         <<<'PHP'
-        require $argv[1];
+        if ($argv[3] === 'is_dir') {
+            // Composer itself can call is_dir() during bootstrap. Load the
+            // library independently to isolate its disabled-function contract.
+            spl_autoload_register(static function (string $class) use ($argv): void {
+                $prefix = 'Componenta\\Stdlib\\';
+                if (str_starts_with($class, $prefix)) {
+                    require dirname($argv[1], 2) . '/src/'
+                        . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+                }
+            });
+        } else {
+            require $argv[1];
+        }
         if (function_exists($argv[3])) {
             exit(3);
         }
@@ -196,6 +208,18 @@ function withFileWriterChild(
     try {
         $assert($pipes, $path);
         $completed = true;
+    } catch (Throwable $failure) {
+        // Report bootstrap errors and failed child assertions instead of an
+        // opaque premature EOF, while preserving the parent's primary error.
+        stream_set_blocking($pipes[2], false);
+        $diagnostic = stream_get_contents($pipes[2]);
+        if (is_string($diagnostic) && trim($diagnostic) !== '') {
+            throw new RuntimeException(
+                $failure->getMessage() . "\nChild diagnostic: " . trim($diagnostic),
+                previous: $failure,
+            );
+        }
+        throw $failure;
     } finally {
         if (!$completed) {
             proc_terminate($process);
@@ -284,7 +308,10 @@ it('preserves the original file on an actual operating-system write failure', fu
 
 it('translates restricted directory diagnostics into file exceptions without leaking warnings', function (): void {
     FileWriter::create($this->path, 'original');
-    $outside = dirname($this->directory) . '/componenta-forbidden-' . bin2hex(random_bytes(8)) . '/file.bin';
+    // An existing, restricted parent reliably emits a diagnostic.
+    // realpath() of a non-existent parent is also allowed to return false
+    // without any native warning.
+    $outside = dirname($this->directory) . '/componenta-forbidden-' . bin2hex(random_bytes(8)) . '.bin';
 
     withFileWriterChild(
         <<<'PHP'
@@ -329,7 +356,7 @@ it('translates restricted directory diagnostics into file exceptions without lea
         static function (array $pipes, string $path) use ($outside): void {
             expect(readFileWriterChildLine($pipes[1]))->toBe("restricted\n");
             expect(file_get_contents($path))->toBe('original');
-            expect(file_exists(dirname($outside)))->toBeFalse();
+            expect(file_exists($outside))->toBeFalse();
         },
         arguments: [$outside],
     );
