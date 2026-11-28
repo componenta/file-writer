@@ -27,10 +27,11 @@ jobs:
         run: php vendor/bin/phpbench run --revs=1 --iterations=1 --report=aggregate
       - name: Verify shared namespace and reader/writer interoperability
         run: |
+          composer config repositories.resource-reader vcs https://github.com/componenta/resource-stream-reader
           composer config repositories.file-reader vcs https://github.com/componenta/file-reader
           composer config repositories.stream-reader vcs https://github.com/componenta/stream-reader
           composer config repositories.stream-writer vcs https://github.com/componenta/stream-writer
-          composer require --dev 'componenta/file-reader:dev-main' 'componenta/stream-reader:dev-main' 'componenta/stream-writer:dev-main' 'guzzlehttp/psr7:~3.6' --no-interaction
+          composer require --dev 'componenta/resource-stream-reader:dev-main' 'componenta/file-reader:dev-main' 'componenta/stream-reader:dev-main' 'componenta/stream-writer:dev-main' 'guzzlehttp/psr7:~3.6' --no-interaction
           composer dump-autoload --optimize --strict-ambiguous
           php integration/coinstall.php
       - name: Verify streaming writes with a bounded PHP memory limit

@@ -485,6 +485,13 @@ final class FileWriter
     /** @return resource */
     private static function open(string $path, string $mode): mixed
     {
+        // A regular path can become a FIFO between lstat() and fopen().
+        // On POSIX use nonblocking acquisition until the opened descriptor is
+        // verified as a regular file. O_NONBLOCK has no effect on regular files.
+        // Exclusive creation cannot open an existing FIFO.
+        if (DIRECTORY_SEPARATOR === '/' && ($mode === 'ab' || $mode === 'cb')) {
+            $mode .= 'n';
+        }
         $handle = self::native(static fn () => fopen($path, $mode), 'Unable to open file.');
         if ($handle === false) {
             throw new FileWriteException('Unable to open file.');
