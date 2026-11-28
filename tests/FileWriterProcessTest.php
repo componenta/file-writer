@@ -361,3 +361,70 @@ it('translates restricted directory diagnostics into file exceptions without lea
         arguments: [$outside],
     );
 });
+
+
+it('resolves the current parent after an independent process switches an ancestor symlink', function (bool $createDirectory): void {
+    if (!function_exists('symlink')) {
+        $this->markTestSkipped('Symbolic links are unavailable.');
+    }
+
+    $oldRoot = $this->directory . '/old';
+    $newRoot = $this->directory . '/new';
+    $link = $this->directory . '/current';
+    $oldDirectory = $oldRoot . '/nested';
+    $newDirectory = $newRoot . '/nested';
+    mkdir($oldRoot, 0700);
+    mkdir($newRoot, 0700);
+    mkdir($oldDirectory, 0700);
+    if (!$createDirectory) {
+        mkdir($newDirectory, 0700);
+    }
+
+    $oldFile = $oldDirectory . '/file.bin';
+    $newFile = $newDirectory . '/file.bin';
+    file_put_contents($oldFile, 'old');
+    try {
+        expect(symlink($oldRoot, $link))->toBeTrue();
+        $destination = $link . '/nested/file.bin';
+        // Prime both the ancestor and the descendant realpath entries.
+        expect(realpath(dirname($destination)))->toBe(realpath($oldDirectory));
+
+        withFileWriterChild(
+            <<<'PHP'
+            if (!unlink($argv[3]) || !symlink($argv[4], $argv[3])) {
+                exit(3);
+            }
+            echo "switched\n";
+            PHP,
+            $destination,
+            static function (array $pipes, string $path) use ($oldFile, $newFile, $createDirectory): void {
+                expect(readFileWriterChildLine($pipes[1]))->toBe("switched\n");
+                // Do not clear the parent's realpath cache in the test: the
+                // library must resolve the new destination itself.
+                FileWriter::writeAtomic(
+                    $path,
+                    'replacement',
+                    new \Componenta\Stdlib\FileWriteOptions(directoryPermissions: $createDirectory ? 0700 : null),
+                );
+                expect(file_get_contents($oldFile))->toBe('old');
+                expect(file_get_contents($newFile))->toBe('replacement');
+            },
+            arguments: [$link, $newRoot],
+        );
+    } finally {
+        clearstatcache(true);
+        if (is_link($link)) {
+            unlink($link);
+        }
+        foreach ([$oldFile, $newFile] as $file) {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
+        foreach ([$oldDirectory, $newDirectory, $oldRoot, $newRoot] as $directory) {
+            if (is_dir($directory)) {
+                rmdir($directory);
+            }
+        }
+    }
+})->with([false, true]);

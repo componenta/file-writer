@@ -158,6 +158,10 @@ final class FileWriter
         }
 
         $directory = dirname($path);
+        // An external process can replace a symlink in an ancestor directory.
+        // Invalidating only the final directory's realpath entry leaves cached
+        // ancestors in place and can resolve a new operation to the old path.
+        clearstatcache(true);
         $directoryPermissions = $options->directoryPermissions;
         if ($directoryPermissions !== null && !self::isDirectory($directory)) {
             self::requireFunctions('mkdir');
@@ -167,7 +171,7 @@ final class FileWriter
                     'Unable to create destination directory.',
                 );
             } catch (FileWriteException $failure) {
-                clearstatcache(true, $directory);
+                clearstatcache(true);
                 try {
                     $exists = self::isDirectory($directory);
                 } catch (FileWriteException) {
@@ -182,8 +186,10 @@ final class FileWriter
             if (!$created && !self::isDirectory($directory)) {
                 throw new FileWriteException('Unable to create destination directory.');
             }
+            // Directory creation (including a concurrent creator) may have
+            // changed cached intermediate components.
+            clearstatcache(true);
         }
-        clearstatcache(true, $directory);
         $resolved = self::native(static fn () => realpath($directory), 'Unable to resolve destination directory.');
         if ($resolved === false || !self::isDirectory($resolved)) {
             throw new FileWriteException('Destination directory is unavailable.');
