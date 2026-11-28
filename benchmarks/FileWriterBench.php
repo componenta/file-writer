@@ -79,6 +79,18 @@ final class FileWriterBench
         }
     }
 
+    #[Bench\ParamProviders('sizes')]
+    public function benchAppendWithRollback(array $params): void
+    {
+        $path = sys_get_temp_dir() . '/componenta-writer-bench-' . bin2hex(random_bytes(12));
+        FileWriter::create($path, 'prefix');
+        try {
+            FileWriter::appendWithRollback($path, str_repeat('x', $params['size']));
+        } finally {
+            unlink($path);
+        }
+    }
+
     public function sizes(): iterable
     {
         yield 'small' => ['size' => 128];

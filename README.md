@@ -37,6 +37,14 @@ Replaces contents in place, creating a file if absent. Existing files are opened
 
 Appends without truncation, creating a file if absent. Existing files use native append mode. Returns nothing. Prior and partially appended bytes remain on failure; no rollback is attempted.
 
+### appendWithRollback()
+
+`appendWithRollback(string $path, string|iterable $content, FileWriteLock $lock = FileWriteLock::Exclusive, FileWriteOptions $options = new FileWriteOptions()): void`
+
+Appends a record under an exclusive lock. If writing, flushing, synchronizing or consuming the producer fails before closing the file, attempts to restore its original length on the same descriptor before releasing the lock. Use this for cooperating append-only log writers when a partial record is unacceptable. An absent file is created and may remain empty after rollback; permissions, timestamps and creation itself are not rolled back. Unlocked writers or external modifications are outside the guarantee. A close failure is reported, but cannot be rolled back after the descriptor is closed. An unlocked policy (`FileWriteLock::None`) is rejected before touching the path.
+
+Returns nothing on success. Throws `InvalidArgumentException` for invalid input or an unlocked policy; expected file failures implement `FileWriteExceptionInterface`. If rollback fails, `FileWriteCleanupException` retains the original failure and the restoration failure. Producer exceptions propagate unchanged when restoration and cleanup succeed.
+
 ### create()
 
 `create(string $path, string|iterable $content, FileWriteOptions $options = new FileWriteOptions()): void`
@@ -55,10 +63,10 @@ Creates a unique temporary file exclusively in the destination directory, writes
 | --- | --- |
 | $path | Caller-authorized local regular file path, absolute or relative; missing files may be created. |
 | $content | Binary string or iterable of strings, consumed once; empty contents and chunks are permitted. |
-| $lock | Optional exclusive-lock policy for in-place writes and append. |
+| $lock | Optional exclusive-lock policy for in-place writes and append operations. |
 | $options | Immutable write policy; defaults described below. |
 
-All four methods return void. They throw `InvalidArgumentException` for invalid arguments, non-string chunks or explicit POSIX permissions on unsupported platforms, and `FileWriteExceptionInterface` for expected file I/O, locking, limit or cleanup failures. Producer exceptions propagate unchanged when cleanup succeeds.
+All file operations return void. They throw `InvalidArgumentException` for invalid arguments, non-string chunks or explicit POSIX permissions on unsupported platforms, and `FileWriteExceptionInterface` for expected file I/O, locking, limit or cleanup failures. Producer exceptions propagate unchanged when cleanup succeeds.
 
 ## FileWriteOptions
 
@@ -93,7 +101,7 @@ All file failures are in `Componenta\Stdlib\Exception`.
 | FileWriteException | Invalid destination, unavailable file, native operation or publication failure. |
 | FileWriteLimitException | The configured byte limit was exceeded; maxBytes exposes the limit. |
 | FileWriteLockException | Requested lock failed; wouldBlock distinguishes reported contention. |
-| FileWriteCleanupException | Both primary operation and cleanup failed; writeFailure retains the primary error and getPrevious() the cleanup error. |
+| FileWriteCleanupException | Both primary operation and rollback or cleanup failed; writeFailure retains the primary error and getPrevious() the cleanup error. |
 
 ```php
 use Componenta\Stdlib\Exception\FileWriteExceptionInterface;
@@ -115,4 +123,4 @@ try {
 
 ## Safety and limits
 
-Use only caller-authorized paths in trusted directories. URLs, wrappers, NUL, directories, final symbolic links, special files and (on POSIX) hard-linked files are rejected. Existing parent symlinks are not prohibited. Opened-file verification reduces races but cannot prevent all concurrent path replacement or provide authorization. On non-POSIX systems identity and permissions guarantees are weaker. Native creation can initially expose an empty file subject to umask; POSIX permissions are set before content is written. Atomic replacement does not preserve ownership, ACLs, timestamps or other metadata. Cleanup can fail; the failure is reported. A successful atomic rename is not a power-loss durability guarantee. A byte limit is not a time or memory bound. The destination parent is resolved to an absolute directory before a producer is invoked; later working-directory changes do not redirect writes. Producers must not concurrently replace the destination or its directories.
+Use only caller-authorized paths in trusted directories. URLs, wrappers, NUL, directories, final symbolic links, special files and (on POSIX) hard-linked files are rejected. Existing parent symlinks are not prohibited. Opened-file verification reduces races but cannot prevent all concurrent path replacement or provide authorization. On non-POSIX systems identity and permissions guarantees are weaker. Native creation can initially expose an empty file subject to umask; New files published by create() or writeAtomic() are restricted to 0600 before writing content; final permissions are applied before closing. In-place writes apply the requested permissions before writing. Atomic replacement does not preserve ownership, ACLs, timestamps or other metadata. Cleanup can fail; the failure is reported. A successful atomic rename is not a power-loss durability guarantee. A byte limit is not a time or memory bound. The destination parent is resolved to an absolute directory before a producer is invoked; later working-directory changes do not redirect writes. Producers must not concurrently replace the destination or its directories.

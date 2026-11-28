@@ -252,3 +252,114 @@ it('rejects a non-string producer chunk without publishing partial data', functi
     expect(file_get_contents($this->path))->toBe('old');
     expect(glob($this->directory . '/.componenta-write-*'))->toBe([]);
 });
+
+
+it('restores the previous log record after a producer exception', function (): void {
+    FileWriter::create($this->path, "previous\n");
+    $failure = new LogicException('Producer failed.');
+    $path = $this->path;
+    try {
+        FileWriter::appendWithRollback($path, (static function () use ($failure, $path): Generator {
+            yield 'partial';
+            expect(file_get_contents($path))->toBe("previous\npartial");
+            throw $failure;
+        })());
+        $this->fail('Expected producer failure.');
+    } catch (LogicException $error) {
+        expect($error)->toBe($failure);
+    }
+    expect(file_get_contents($path))->toBe("previous\n");
+    FileWriter::appendWithRollback($path, "complete\n");
+    expect(file_get_contents($path))->toBe("previous\ncomplete\n");
+});
+
+it('restores prior length on byte limit and invalid chunk failures', function (): void {
+    FileWriter::create($this->path, 'original');
+    expect(fn () => FileWriter::appendWithRollback($this->path, ['ab', 'cde'], options: new FileWriteOptions(maxBytes: 3)))
+        ->toThrow(FileWriteLimitException::class);
+    expect(file_get_contents($this->path))->toBe('original');
+    expect(fn () => FileWriter::appendWithRollback($this->path, ['ab', 123]))
+        ->toThrow(InvalidArgumentException::class);
+    expect(file_get_contents($this->path))->toBe('original');
+});
+
+it('retains an empty newly created file after rolling back an unsuccessful append', function (): void {
+    expect(fn () => FileWriter::appendWithRollback($this->path, ['a', 'b'], options: new FileWriteOptions(maxBytes: 1)))
+        ->toThrow(FileWriteLimitException::class);
+    expect(file_get_contents($this->path))->toBe('');
+});
+
+it('rejects unlocked rollback before creating any path or consuming data', function (): void {
+    $path = $this->directory . '/missing/data';
+    expect(fn () => FileWriter::appendWithRollback($path, (static function (): Generator {
+        throw new LogicException('Must not iterate.');
+        yield '';
+    })(), FileWriteLock::None, new FileWriteOptions(directoryPermissions: 0700)))
+        ->toThrow(InvalidArgumentException::class);
+    expect(file_exists(dirname($path)))->toBeFalse();
+});
+
+it('does not append or roll back when a nonblocking exclusive lock cannot be acquired', function (): void {
+    FileWriter::create($this->path, 'original');
+    $handle = fopen($this->path, 'rb');
+    try {
+        expect(flock($handle, LOCK_SH))->toBeTrue();
+        try {
+            FileWriter::appendWithRollback($this->path, 'wrong', FileWriteLock::ExclusiveNonBlocking);
+            $this->fail('Expected lock contention.');
+        } catch (FileWriteLockException $error) {
+            expect($error->wouldBlock)->toBeTrue();
+        }
+        expect(file_get_contents($this->path))->toBe('original');
+    } finally {
+        fclose($handle);
+    }
+});
+
+it('keeps unpublished content private even when the final mode is public', function (): void {
+    if (DIRECTORY_SEPARATOR !== '/') {
+        $this->markTestSkipped('POSIX permissions are unavailable.');
+    }
+    FileWriter::create($this->path, 'old', new FileWriteOptions(permissions: 0644));
+    $directory = $this->directory;
+    FileWriter::writeAtomic($this->path, (static function () use ($directory): Generator {
+        yield 'new';
+        $files = glob($directory . '/.componenta-write-*');
+        expect($files)->toHaveCount(1);
+        clearstatcache(true, $files[0]);
+        expect(fileperms($files[0]) & 0777)->toBe(0600);
+        yield ' content';
+    })());
+    clearstatcache(true, $this->path);
+    expect(fileperms($this->path) & 0777)->toBe(0644);
+    expect(file_get_contents($this->path))->toBe('new content');
+});
+
+it('never deletes another file that replaced its temporary path on POSIX', function (): void {
+    if (DIRECTORY_SEPARATOR !== '/') {
+        $this->markTestSkipped('POSIX file identity is unavailable.');
+    }
+    FileWriter::create($this->path, 'old');
+    $directory = $this->directory;
+    $failure = new LogicException('Producer failed.');
+    $replacement = $directory . '/replacement';
+    file_put_contents($replacement, 'unrelated');
+    try {
+        FileWriter::writeAtomic($this->path, (static function () use ($directory, $replacement, $failure): Generator {
+            yield 'partial';
+            $files = glob($directory . '/.componenta-write-*');
+            expect($files)->toHaveCount(1);
+            rename($files[0], $directory . '/displaced');
+            rename($replacement, $files[0]);
+            throw $failure;
+        })());
+        $this->fail('Expected failure to verify cleanup ownership.');
+    } catch (\Componenta\Stdlib\Exception\FileWriteCleanupException $error) {
+        expect($error->writeFailure)->toBe($failure);
+        expect($error->getPrevious())->toBeInstanceOf(\Componenta\Stdlib\Exception\FileWriteException::class);
+    }
+    expect(file_get_contents($this->path))->toBe('old');
+    $files = glob($directory . '/.componenta-write-*');
+    expect($files)->toHaveCount(1);
+    expect(file_get_contents($files[0]))->toBe('unrelated');
+});

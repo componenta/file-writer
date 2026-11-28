@@ -33,6 +33,8 @@ final class FileWriter
         FileWriteLock $lock = FileWriteLock::Exclusive,
         FileWriteOptions $options = new FileWriteOptions(),
     ): void {
+        self::requireLock($lock);
+        self::requireTruncate();
         $path = self::prepare($path, $content, $options);
         self::inPlace($path, $content, $lock, $options, false);
     }
@@ -50,8 +52,32 @@ final class FileWriter
         FileWriteLock $lock = FileWriteLock::Exclusive,
         FileWriteOptions $options = new FileWriteOptions(),
     ): void {
+        self::requireLock($lock);
         $path = self::prepare($path, $content, $options);
         self::inPlace($path, $content, $lock, $options, true);
+    }
+
+    /**
+     * Append a complete record or restore the original length on failure,
+     * while holding an exclusive lock on the same opened file.
+     *
+     * @param string|iterable<string> $content
+     * @throws InvalidArgumentException
+     * @throws FileWriteExceptionInterface
+     */
+    public static function appendWithRollback(
+        string $path,
+        string|iterable $content,
+        FileWriteLock $lock = FileWriteLock::Exclusive,
+        FileWriteOptions $options = new FileWriteOptions(),
+    ): void {
+        if ($lock === FileWriteLock::None) {
+            throw new InvalidArgumentException('Append rollback requires an exclusive lock.');
+        }
+        self::requireLock($lock);
+        self::requireTruncate();
+        $path = self::prepare($path, $content, $options);
+        self::inPlace($path, $content, $lock, $options, true, rollback: true);
     }
 
     /**
@@ -143,6 +169,7 @@ final class FileWriter
         FileWriteLock $lock,
         FileWriteOptions $options,
         bool $append,
+        bool $rollback = false,
     ): void {
         $existing = self::inspect($path);
         if ($existing === null) {
@@ -161,6 +188,7 @@ final class FileWriter
             $handle = self::open($path, $append ? 'ab' : 'r+b');
         }
         $failure = null;
+        $originalSize = null;
         try {
             self::verify($handle, $path, $existing);
             self::lock($handle, $lock);
@@ -181,11 +209,22 @@ final class FileWriter
                 }
             }
 
+            if ($rollback) {
+                $originalSize = self::stat($handle)['size'];
+            }
             self::writeContents($handle, $content, $options);
             self::verify($handle, $path, $existing);
+            self::synchronize($handle, $options);
         } catch (Throwable $error) {
             $failure = $error;
-            throw $error;
+            if ($originalSize !== null) {
+                try {
+                    self::restoreLength($handle, $originalSize, $options);
+                } catch (FileWriteException $restoreFailure) {
+                    $failure = new FileWriteCleanupException($error, $restoreFailure);
+                }
+            }
+            throw $failure;
         } finally {
             self::close($handle, $failure);
         }
@@ -220,9 +259,16 @@ final class FileWriter
                 $owned = self::stat($handle);
                 self::verify($handle, $target, $owned);
                 $mode = $options->permissions ?? ($existing === null ? 0o600 : ($existing['mode'] & 0o777));
-                self::protect($target, $mode);
+                // Restrict access before writing even if the published file will
+                // be readable by other users. Apply final permissions only after
+                // the complete payload and the opened identity have been checked.
+                self::protect($target, 0o600);
                 self::writeContents($handle, $content, $options);
                 self::verify($handle, $target, $owned);
+                if ($mode !== 0o600) {
+                    self::protect($target, $mode);
+                }
+                self::synchronize($handle, $options);
             } catch (Throwable $error) {
                 $failure = $error;
                 throw $error;
@@ -288,8 +334,43 @@ final class FileWriter
         if (!self::native(static fn (): bool => fflush($handle), 'Unable to flush file.')) {
             throw new FileWriteException('Unable to flush file.');
         }
+    }
+
+    /** @param resource $handle */
+    private static function synchronize(mixed $handle, FileWriteOptions $options): void
+    {
         if ($options->sync && !self::native(static fn (): bool => fsync($handle), 'Unable to synchronize file.')) {
             throw new FileWriteException('Unable to synchronize file.');
+        }
+    }
+
+    /** @param resource $handle */
+    private static function restoreLength(mixed $handle, int $size, FileWriteOptions $options): void
+    {
+        // Keep the exclusive lock until restoration and flushing finish.
+        if (!self::native(static fn (): bool => ftruncate($handle, $size), 'Unable to restore original file length.')) {
+            throw new FileWriteException('Unable to restore original file length.');
+        }
+        if (!self::native(static fn (): bool => fflush($handle), 'Unable to flush restored file.')) {
+            throw new FileWriteException('Unable to flush restored file.');
+        }
+        if (self::stat($handle)['size'] !== $size) {
+            throw new FileWriteException('Restored file length does not match the original length.');
+        }
+        self::synchronize($handle, $options);
+    }
+
+    private static function requireLock(FileWriteLock $lock): void
+    {
+        if ($lock !== FileWriteLock::None && !function_exists('flock')) {
+            throw new FileWriteLockException(false);
+        }
+    }
+
+    private static function requireTruncate(): void
+    {
+        if (!function_exists('ftruncate')) {
+            throw new FileWriteException('File truncation is unavailable.');
         }
     }
 
@@ -308,9 +389,6 @@ final class FileWriter
     {
         if ($lock === FileWriteLock::None) {
             return;
-        }
-        if (!function_exists('flock')) {
-            throw new FileWriteLockException(false);
         }
         $wouldBlock = 0;
         try {
@@ -336,7 +414,7 @@ final class FileWriter
         }
     }
 
-    /** @return array{mode:int,dev:int,ino:int,nlink:int}|null */
+    /** @return array{mode:int,dev:int,ino:int,nlink:int,size:int}|null */
     private static function inspect(string $path): ?array
     {
         clearstatcache(true, $path);
@@ -357,7 +435,7 @@ final class FileWriter
 
     /**
      * @param resource $handle
-     * @return array{mode:int,dev:int,ino:int,nlink:int}
+     * @return array{mode:int,dev:int,ino:int,nlink:int,size:int}
      */
     private static function stat(mixed $handle): array
     {
@@ -369,7 +447,7 @@ final class FileWriter
         return $stat;
     }
 
-    /** @param array{mode:int,dev:int,ino:int,nlink:int} $stat */
+    /** @param array{mode:int,dev:int,ino:int,nlink:int,size:int} $stat */
     private static function assertRegular(array $stat): void
     {
         if (($stat['mode'] & 0o170000) !== 0o100000
@@ -380,7 +458,7 @@ final class FileWriter
 
     /**
      * @param resource $handle
-     * @param array{mode:int,dev:int,ino:int,nlink:int}|null $expected
+     * @param array{mode:int,dev:int,ino:int,nlink:int,size:int}|null $expected
      */
     private static function verify(mixed $handle, string $path, ?array $expected): void
     {
@@ -391,7 +469,7 @@ final class FileWriter
         self::verifyPath($path, $opened);
     }
 
-    /** @param array{mode:int,dev:int,ino:int,nlink:int} $expected */
+    /** @param array{mode:int,dev:int,ino:int,nlink:int,size:int} $expected */
     private static function verifyPath(string $path, array $expected): void
     {
         $named = self::inspect($path);
@@ -401,8 +479,8 @@ final class FileWriter
     }
 
     /**
-     * @param array{mode:int,dev:int,ino:int,nlink:int} $a
-     * @param array{mode:int,dev:int,ino:int,nlink:int} $b
+     * @param array{mode:int,dev:int,ino:int,nlink:int,size:int} $a
+     * @param array{mode:int,dev:int,ino:int,nlink:int,size:int} $b
      */
     private static function sameFile(array $a, array $b): bool
     {

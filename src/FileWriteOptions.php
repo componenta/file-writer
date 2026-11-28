@@ -6,7 +6,7 @@ namespace Componenta\Stdlib;
 
 use InvalidArgumentException;
 
-/** Policies shared by the four file write operations. */
+/** Policies shared by the file write operations. */
 final readonly class FileWriteOptions
 {
     /**
