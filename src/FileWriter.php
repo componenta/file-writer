@@ -546,7 +546,7 @@ final class FileWriter
     private static function assertRegular(array $stat): void
     {
         if (($stat['mode'] & 0o170000) !== 0o100000
-            || (DIRECTORY_SEPARATOR === '/' && $stat['nlink'] !== 1)) {
+            || $stat['nlink'] !== 1) {
             throw new FileWriteException('Expected a regular file without symbolic or hard links.');
         }
     }
@@ -579,7 +579,8 @@ final class FileWriter
      */
     private static function sameFile(array $a, array $b): bool
     {
-        return DIRECTORY_SEPARATOR !== '/' || ($a['dev'] === $b['dev'] && $a['ino'] === $b['ino']);
+        // PHP 7.4+ exposes native file identifiers on Windows as well.
+        return $a['dev'] === $b['dev'] && $a['ino'] === $b['ino'];
     }
 
     /** @param resource $handle */

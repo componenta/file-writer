@@ -221,22 +221,29 @@ it('holds the requested exclusive lock throughout lazy append', function (): voi
     expect(file_get_contents($path))->toBe('oldnew');
 });
 
-it('rejects hard-linked targets without changing shared data', function (): void {
-    if (DIRECTORY_SEPARATOR !== '/') {
-        $this->markTestSkipped('POSIX file identity is unavailable.');
+it('rejects hard-linked targets without changing shared data', function (string $operation): void {
+    if (!function_exists('link')) {
+        $this->markTestSkipped('Hard links are unavailable.');
     }
     FileWriter::create($this->path, 'old');
     $alias = $this->directory . '/alias';
-    if (!link($this->path, $alias)) {
-        $this->markTestSkipped('Hard links are unavailable.');
-    }
+    set_error_handler(static fn (): bool => true, E_WARNING | E_NOTICE);
     try {
-        FileWriter::write($alias, 'new');
-        $this->fail('Expected hard-link rejection.');
-    } catch (FileWriteExceptionInterface) {
-        expect(file_get_contents($this->path))->toBe('old');
+        $linked = link($this->path, $alias);
+    } finally {
+        restore_error_handler();
     }
-});
+    if (!$linked) {
+        $this->markTestSkipped('The fixture filesystem does not support hard links.');
+    }
+    clearstatcache(true, $alias);
+    $metadata = lstat($alias);
+    expect($metadata['nlink'])->toBeGreaterThan(1);
+    expect(fn () => FileWriter::$operation($alias, 'new'))
+        ->toThrow(\Componenta\Stdlib\Exception\FileWriteException::class);
+    expect(file_get_contents($this->path))->toBe('old');
+    expect(file_get_contents($alias))->toBe('old');
+})->with(['write', 'append', 'appendWithRollback', 'writeAtomic', 'create']);
 
 it('supports explicit synchronization of a complete file', function (): void {
     if (!function_exists('fsync')) {
@@ -338,10 +345,7 @@ it('keeps unpublished content private even when the final mode is public', funct
     expect(file_get_contents($this->path))->toBe('new content');
 });
 
-it('never deletes another file that replaced its temporary path on POSIX', function (): void {
-    if (DIRECTORY_SEPARATOR !== '/') {
-        $this->markTestSkipped('POSIX file identity is unavailable.');
-    }
+it('never deletes another file that replaced its temporary path', function (): void {
     FileWriter::create($this->path, 'old');
     $directory = $this->directory;
     $failure = new LogicException('Producer failed.');
@@ -352,8 +356,18 @@ it('never deletes another file that replaced its temporary path on POSIX', funct
             yield 'partial';
             $files = glob($directory . '/.componenta-write-*');
             expect($files)->toHaveCount(1);
-            rename($files[0], $directory . '/displaced');
-            rename($replacement, $files[0]);
+            // PHP can rename an open file on supported filesystems. If the
+            // platform denies it, no namespace replacement has occurred.
+            set_error_handler(static fn (): bool => true, E_WARNING | E_NOTICE);
+            try {
+                $moved = rename($files[0], $directory . '/displaced');
+            } finally {
+                restore_error_handler();
+            }
+            if (!$moved) {
+                throw new \PHPUnit\Framework\SkippedWithMessageException('The filesystem does not permit renaming an open file.');
+            }
+            expect(rename($replacement, $files[0]))->toBeTrue();
             throw $failure;
         })());
         $this->fail('Expected failure to verify cleanup ownership.');
