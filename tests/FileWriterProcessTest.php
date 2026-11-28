@@ -363,7 +363,7 @@ it('translates restricted directory diagnostics into file exceptions without lea
 });
 
 
-it('resolves the current parent after an independent process switches an ancestor symlink', function (bool $createDirectory): void {
+it('resolves the current parent after an independent process switches an ancestor symlink', function (bool $createDirectory, bool $chained): void {
     if (!function_exists('symlink')) {
         $this->markTestSkipped('Symbolic links are unavailable.');
     }
@@ -371,6 +371,8 @@ it('resolves the current parent after an independent process switches an ancesto
     $oldRoot = $this->directory . '/old';
     $newRoot = $this->directory . '/new';
     $link = $this->directory . '/current';
+    $indirect = $this->directory . '/indirect';
+    $changedLink = $chained ? $indirect : $link;
     $oldDirectory = $oldRoot . '/nested';
     $newDirectory = $newRoot . '/nested';
     mkdir($oldRoot, 0700);
@@ -384,7 +386,14 @@ it('resolves the current parent after an independent process switches an ancesto
     $newFile = $newDirectory . '/file.bin';
     file_put_contents($oldFile, 'old');
     try {
-        expect(symlink($oldRoot, $link))->toBeTrue();
+        if ($chained) {
+            // Clearing each lexical ancestor is insufficient: the cached
+            // intermediate symlink is not an ancestor of the requested path.
+            expect(symlink($oldRoot, $indirect))->toBeTrue();
+            expect(symlink($indirect, $link))->toBeTrue();
+        } else {
+            expect(symlink($oldRoot, $link))->toBeTrue();
+        }
         $destination = $link . '/nested/file.bin';
         // Prime both the ancestor and the descendant realpath entries.
         expect(realpath(dirname($destination)))->toBe(realpath($oldDirectory));
@@ -409,12 +418,14 @@ it('resolves the current parent after an independent process switches an ancesto
                 expect(file_get_contents($oldFile))->toBe('old');
                 expect(file_get_contents($newFile))->toBe('replacement');
             },
-            arguments: [$link, $newRoot],
+            arguments: [$changedLink, $newRoot],
         );
     } finally {
         clearstatcache(true);
-        if (is_link($link)) {
-            unlink($link);
+        foreach ([$link, $indirect] as $symlink) {
+            if (is_link($symlink)) {
+                unlink($symlink);
+            }
         }
         foreach ([$oldFile, $newFile] as $file) {
             if (is_file($file)) {
@@ -427,4 +438,9 @@ it('resolves the current parent after an independent process switches an ancesto
             }
         }
     }
-})->with([false, true]);
+})->with([
+    'existing directory through direct link' => [false, false],
+    'missing directory through direct link' => [true, false],
+    'existing directory through chained links' => [false, true],
+    'missing directory through chained links' => [true, true],
+]);
