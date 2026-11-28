@@ -1,0 +1,19 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['8.4', '8.5']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - run: composer validate --strict
+      - run: composer config repositories.resource-writer vcs https://github.com/componenta/resource-stream-writer
+      - run: composer require 'componenta/resource-stream-writer:^1.0@dev' --no-update --no-interaction
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer check

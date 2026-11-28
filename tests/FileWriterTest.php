@@ -1,0 +1,184 @@
+<?php
+
+declare(strict_types=1);
+
+use Componenta\Stdlib\FileWriter;
+use Componenta\Stdlib\FileWriteLock;
+use Componenta\Stdlib\FileWriteOptions;
+use Componenta\Stdlib\Exception\FileWriteExceptionInterface;
+use Componenta\Stdlib\Exception\FileWriteLimitException;
+use Componenta\Stdlib\Exception\FileWriteLockException;
+
+beforeEach(function (): void {
+    $this->directory = sys_get_temp_dir() . '/componenta-write-test-' . bin2hex(random_bytes(12));
+    mkdir($this->directory, 0700);
+    $this->path = $this->directory . '/data.bin';
+});
+
+afterEach(function (): void {
+    $iterator = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($this->directory, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST,
+    );
+    foreach ($iterator as $item) {
+        if ($item->isDir() && !$item->isLink()) {
+            rmdir($item->getPathname());
+        } else {
+            unlink($item->getPathname());
+        }
+    }
+    rmdir($this->directory);
+});
+
+it('creates and replaces in place without retaining an old suffix', function (): void {
+    FileWriter::write($this->path, 'long content');
+    FileWriter::write($this->path, "\0\xff");
+    expect(file_get_contents($this->path))->toBe("\0\xff");
+    FileWriter::write($this->path, '');
+    expect(file_get_contents($this->path))->toBe('');
+});
+
+it('appends in order and creates an absent file', function (): void {
+    FileWriter::append($this->path, ['ab', '', 'cd']);
+    FileWriter::append($this->path, 'ef');
+    expect(file_get_contents($this->path))->toBe('abcdef');
+});
+
+it('creates exclusively without replacing an existing file', function (): void {
+    FileWriter::create($this->path, 'original');
+    try {
+        FileWriter::create($this->path, 'replacement');
+        $this->fail('Expected exclusive creation failure.');
+    } catch (FileWriteExceptionInterface) {
+        expect(file_get_contents($this->path))->toBe('original');
+    }
+});
+
+it('atomically publishes a complete replacement after consuming the iterable', function (): void {
+    FileWriter::create($this->path, 'old');
+    $path = $this->path;
+    $source = (static function () use ($path): Generator {
+        yield 'new';
+        expect(file_get_contents($path))->toBe('old');
+        yield "\0data";
+    })();
+    FileWriter::writeAtomic($path, $source);
+    expect(file_get_contents($path))->toBe("new\0data");
+    expect(glob($this->directory . '/.componenta-write-*'))->toBe([]);
+});
+
+it('preserves a previous file and removes temporary data on an iterable failure', function (): void {
+    FileWriter::create($this->path, 'old');
+    $failure = new LogicException('producer failed');
+    try {
+        FileWriter::writeAtomic($this->path, (static function () use ($failure): Generator {
+            yield 'partial';
+            throw $failure;
+        })());
+        $this->fail('Expected producer failure.');
+    } catch (LogicException $error) {
+        expect($error)->toBe($failure);
+    }
+    expect(file_get_contents($this->path))->toBe('old');
+    expect(glob($this->directory . '/.componenta-write-*'))->toBe([]);
+});
+
+it('removes its incomplete exclusive creation after a limit failure', function (): void {
+    expect(fn () => FileWriter::create($this->path, ['abc', 'def'], new FileWriteOptions(maxBytes: 4)))
+        ->toThrow(FileWriteLimitException::class);
+    expect(file_exists($this->path))->toBeFalse();
+});
+
+it('checks string limits before truncation and iterable limits before the overflowing chunk', function (): void {
+    FileWriter::create($this->path, 'old');
+    expect(fn () => FileWriter::write($this->path, 'oversized', options: new FileWriteOptions(maxBytes: 1)))
+        ->toThrow(FileWriteLimitException::class);
+    expect(file_get_contents($this->path))->toBe('old');
+    expect(fn () => FileWriter::append($this->path, ['ab', 'cde'], options: new FileWriteOptions(maxBytes: 3)))
+        ->toThrow(FileWriteLimitException::class);
+    expect(file_get_contents($this->path))->toBe('oldab');
+});
+
+it('does not truncate while an incompatible lock is held', function (): void {
+    FileWriter::create($this->path, 'old');
+    $handle = fopen($this->path, 'rb');
+    try {
+        expect(flock($handle, LOCK_SH))->toBeTrue();
+        try {
+            FileWriter::write($this->path, 'new', FileWriteLock::ExclusiveNonBlocking);
+            $this->fail('Expected lock contention.');
+        } catch (FileWriteLockException $error) {
+            expect($error->wouldBlock)->toBeTrue();
+        }
+        expect(file_get_contents($this->path))->toBe('old');
+    } finally {
+        fclose($handle);
+    }
+    FileWriter::write($this->path, 'new');
+    expect(file_get_contents($this->path))->toBe('new');
+});
+
+it('rejects links, special paths and directories without changing their targets', function (): void {
+    FileWriter::create($this->path, 'old');
+    $link = $this->directory . '/link';
+    if (!function_exists('symlink') || !@symlink($this->path, $link)) {
+        $this->markTestSkipped('Symbolic links are unavailable.');
+    }
+    foreach ([$link, $this->directory, 'php://temp', "invalid\0path"] as $path) {
+        try {
+            FileWriter::writeAtomic($path, 'new');
+            $this->fail('Expected invalid destination failure.');
+        } catch (FileWriteExceptionInterface) {
+            expect(file_get_contents($this->path))->toBe('old');
+        }
+    }
+    expect(is_link($link))->toBeTrue();
+});
+
+it('preserves existing permission bits when replacing atomically and defaults new files to private', function (): void {
+    if (DIRECTORY_SEPARATOR !== '/') {
+        $this->markTestSkipped('POSIX permissions are unavailable.');
+    }
+    FileWriter::create($this->path, 'old');
+    clearstatcache(true, $this->path);
+    expect(fileperms($this->path) & 0777)->toBe(0600);
+    chmod($this->path, 0640);
+    FileWriter::writeAtomic($this->path, 'new');
+    clearstatcache(true, $this->path);
+    expect(fileperms($this->path) & 0777)->toBe(0640);
+    FileWriter::writeAtomic($this->path, '', new FileWriteOptions(permissions: 0600));
+    clearstatcache(true, $this->path);
+    expect(fileperms($this->path) & 0777)->toBe(0600);
+});
+
+it('creates parent directories only when requested', function (): void {
+    $path = $this->directory . '/a/b/data';
+    try {
+        FileWriter::writeAtomic($path, 'data');
+        $this->fail('Expected missing parent failure.');
+    } catch (FileWriteExceptionInterface) {
+        expect(is_dir(dirname($path)))->toBeFalse();
+    }
+    FileWriter::writeAtomic($path, 'data', new FileWriteOptions(directoryPermissions: 0700));
+    expect(file_get_contents($path))->toBe('data');
+});
+
+it('restores the previous error handler before invoking user iterators', function (): void {
+    $handler = static fn (): bool => true;
+    set_error_handler($handler);
+    try {
+        FileWriter::writeAtomic($this->path, (static function () use ($handler): Generator {
+            $previous = set_error_handler(static fn (): bool => true);
+            restore_error_handler();
+            expect($previous)->toBe($handler);
+            yield 'ok';
+        })());
+        expect(file_get_contents($this->path))->toBe('ok');
+    } finally {
+        restore_error_handler();
+    }
+});
+
+it('validates option invariants at construction', function (array $args): void {
+    expect(fn () => new FileWriteOptions(...$args))->toThrow(InvalidArgumentException::class);
+})->with([['maxBytes' => -1], ['permissions' => 01000], ['directoryPermissions' => -1]]);

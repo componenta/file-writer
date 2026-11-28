@@ -1,0 +1,424 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Componenta\Stdlib;
+
+use Componenta\Stdlib\Exception\FileWriteCleanupException;
+use Componenta\Stdlib\Exception\FileWriteException;
+use Componenta\Stdlib\Exception\FileWriteExceptionInterface;
+use Componenta\Stdlib\Exception\FileWriteLimitException;
+use Componenta\Stdlib\Exception\FileWriteLockException;
+use Componenta\Stdlib\Exception\ResourceStreamWriteException;
+use ErrorException;
+use InvalidArgumentException;
+use Random\RandomException;
+use Throwable;
+
+/** Complete writes to caller-authorized local regular files. */
+final class FileWriter
+{
+    private function __construct() {}
+
+    /**
+     * Replace contents in place; create the file if absent.
+     *
+     * @param string|iterable<string> $content
+     * @throws InvalidArgumentException
+     * @throws FileWriteExceptionInterface
+     */
+    public static function write(
+        string $path,
+        string|iterable $content,
+        FileWriteLock $lock = FileWriteLock::Exclusive,
+        FileWriteOptions $options = new FileWriteOptions(),
+    ): void {
+        self::prepare($path, $content, $options);
+        self::inPlace($path, $content, $lock, $options, false);
+    }
+
+    /**
+     * Append without truncating the existing file; create it if absent.
+     *
+     * @param string|iterable<string> $content
+     * @throws InvalidArgumentException
+     * @throws FileWriteExceptionInterface
+     */
+    public static function append(
+        string $path,
+        string|iterable $content,
+        FileWriteLock $lock = FileWriteLock::Exclusive,
+        FileWriteOptions $options = new FileWriteOptions(),
+    ): void {
+        self::prepare($path, $content, $options);
+        self::inPlace($path, $content, $lock, $options, true);
+    }
+
+    /**
+     * Create a previously absent file exclusively. Never overwrite an existing name.
+     *
+     * @param string|iterable<string> $content
+     * @throws InvalidArgumentException
+     * @throws FileWriteExceptionInterface
+     */
+    public static function create(
+        string $path,
+        string|iterable $content,
+        FileWriteOptions $options = new FileWriteOptions(),
+    ): void {
+        self::prepare($path, $content, $options);
+        self::publish($path, $content, $options, false);
+    }
+
+    /**
+     * Publish complete contents using a new file in the destination directory.
+     *
+     * @param string|iterable<string> $content
+     * @throws InvalidArgumentException
+     * @throws FileWriteExceptionInterface
+     */
+    public static function writeAtomic(
+        string $path,
+        string|iterable $content,
+        FileWriteOptions $options = new FileWriteOptions(),
+    ): void {
+        self::prepare($path, $content, $options);
+        self::publish($path, $content, $options, true);
+    }
+
+    /** @param string|iterable<string> $content */
+    private static function prepare(string $path, string|iterable $content, FileWriteOptions $options): void
+    {
+        if ($path === '' || str_contains($path, "\0")
+            || preg_match('~\A[a-z][a-z0-9+.-]*://~i', $path) === 1
+            || in_array(basename($path), ['', '.', '..'], true)
+            || str_ends_with($path, '/')
+            || (DIRECTORY_SEPARATOR === '\\' && str_ends_with($path, '\\'))) {
+            throw new FileWriteException('Expected a local regular file path.');
+        }
+        if ($options->permissions !== null && DIRECTORY_SEPARATOR !== '/') {
+            throw new InvalidArgumentException('Explicit POSIX file permissions are unsupported on this platform.');
+        }
+        if (is_string($content) && $options->maxBytes !== null && strlen($content) > $options->maxBytes) {
+            throw new FileWriteLimitException($options->maxBytes);
+        }
+        if ($options->sync && !function_exists('fsync')) {
+            throw new FileWriteException('File synchronization is unavailable.');
+        }
+
+        $directory = dirname($path);
+        if (!is_dir($directory) && $options->directoryPermissions !== null) {
+            try {
+                $created = self::native(
+                    static fn (): bool => mkdir($directory, $options->directoryPermissions, true),
+                    'Unable to create destination directory.',
+                );
+            } catch (FileWriteException $failure) {
+                clearstatcache(true, $directory);
+                if (!is_dir($directory)) {
+                    throw $failure;
+                }
+                $created = true;
+            }
+            if (!$created && !is_dir($directory)) {
+                throw new FileWriteException('Unable to create destination directory.');
+            }
+        }
+        if (!is_dir($directory)) {
+            throw new FileWriteException('Destination directory is unavailable.');
+        }
+    }
+
+    /** @param string|iterable<string> $content */
+    private static function inPlace(
+        string $path,
+        string|iterable $content,
+        FileWriteLock $lock,
+        FileWriteOptions $options,
+        bool $append,
+    ): void {
+        $existing = self::inspect($path);
+        $handle = self::open($path, $existing === null ? 'x+b' : ($append ? 'ab' : 'r+b'));
+        $failure = null;
+        try {
+            self::verify($handle, $path, $existing);
+            self::lock($handle, $lock);
+            self::verify($handle, $path, $existing);
+
+            if ($options->permissions !== null || $existing === null) {
+                self::protect($path, $options->permissions ?? 0o600);
+            }
+
+            // Never truncate before validating the opened file and taking the lock.
+            if (!$append) {
+                if (!self::native(static fn (): bool => ftruncate($handle, 0), 'Unable to truncate file.')) {
+                    throw new FileWriteException('Unable to truncate file.');
+                }
+            } elseif ($existing === null) {
+                if (self::native(static fn (): int => fseek($handle, 0, SEEK_END), 'Unable to position file.') !== 0) {
+                    throw new FileWriteException('Unable to position file.');
+                }
+            }
+
+            self::writeContents($handle, $content, $options);
+        } catch (Throwable $error) {
+            $failure = $error;
+            throw $error;
+        } finally {
+            self::close($handle, $failure);
+        }
+    }
+
+    /** @param string|iterable<string> $content */
+    private static function publish(
+        string $path,
+        string|iterable $content,
+        FileWriteOptions $options,
+        bool $atomic,
+    ): void {
+        $existing = self::inspect($path);
+        if (!$atomic && $existing !== null) {
+            throw new FileWriteException('Destination file already exists.');
+        }
+
+        $target = $path;
+        if ($atomic) {
+            try {
+                $target = dirname($path) . DIRECTORY_SEPARATOR . '.componenta-write-' . bin2hex(random_bytes(16)) . '.tmp';
+            } catch (RandomException $error) {
+                throw new FileWriteException('Unable to generate a temporary file name.', previous: $error);
+            }
+        }
+
+        $handle = self::open($target, 'x+b');
+        $owned = null;
+        $failure = null;
+        try {
+            try {
+                $owned = self::stat($handle);
+                self::verify($handle, $target, $owned);
+                $mode = $options->permissions ?? ($existing === null ? 0o600 : ($existing['mode'] & 0o777));
+                self::protect($target, $mode);
+                self::writeContents($handle, $content, $options);
+                self::verify($handle, $target, $owned);
+            } catch (Throwable $error) {
+                $failure = $error;
+                throw $error;
+            } finally {
+                self::close($handle, $failure);
+            }
+
+            if ($atomic) {
+                // Check again before publication. This is not a compare-and-swap
+                // or an authorization boundary against an untrusted directory.
+                self::inspect($path);
+                self::verifyPath($target, $owned);
+                if (!self::native(static fn (): bool => rename($target, $path), 'Unable to publish file.')) {
+                    throw new FileWriteException('Unable to publish file.');
+                }
+            }
+        } catch (Throwable $error) {
+            // The path belongs to us only after successful exclusive open.
+            // Never unlink a replacement introduced by another process.
+            try {
+                if ($owned === null) {
+                    throw new FileWriteException('Cannot verify ownership of incomplete file.');
+                }
+                self::verifyPath($target, $owned);
+                if (!self::native(static fn (): bool => unlink($target), 'Unable to remove incomplete file.')) {
+                    throw new FileWriteException('Unable to remove incomplete file.');
+                }
+            } catch (FileWriteException $cleanup) {
+                throw new FileWriteCleanupException($error, $cleanup);
+            }
+            throw $error;
+        }
+    }
+
+    /**
+     * @param resource $handle
+     * @param string|iterable<string> $content
+     */
+    private static function writeContents(mixed $handle, string|iterable $content, FileWriteOptions $options): void
+    {
+        $remaining = $options->maxBytes;
+        foreach (is_string($content) ? [$content] : $content as $chunk) {
+            if (!is_string($chunk)) {
+                throw new InvalidArgumentException('Every chunk must be a string.');
+            }
+            $size = strlen($chunk);
+            if ($options->maxBytes !== null && $remaining !== null && $size > $remaining) {
+                throw new FileWriteLimitException($options->maxBytes);
+            }
+            try {
+                ResourceStreamWriter::write($handle, $chunk);
+            } catch (ResourceStreamWriteException $error) {
+                throw new FileWriteException('Unable to write complete file contents.', previous: $error);
+            }
+            if ($remaining !== null) {
+                $remaining -= $size;
+            }
+        }
+
+        if (!self::native(static fn (): bool => fflush($handle), 'Unable to flush file.')) {
+            throw new FileWriteException('Unable to flush file.');
+        }
+        if ($options->sync && !self::native(static fn (): bool => fsync($handle), 'Unable to synchronize file.')) {
+            throw new FileWriteException('Unable to synchronize file.');
+        }
+    }
+
+    /** @return resource */
+    private static function open(string $path, string $mode): mixed
+    {
+        $handle = self::native(static fn () => fopen($path, $mode), 'Unable to open file.');
+        if ($handle === false) {
+            throw new FileWriteException('Unable to open file.');
+        }
+        return $handle;
+    }
+
+    /** @param resource $handle */
+    private static function lock(mixed $handle, FileWriteLock $lock): void
+    {
+        if ($lock === FileWriteLock::None) {
+            return;
+        }
+        if (!function_exists('flock')) {
+            throw new FileWriteLockException(false);
+        }
+        $wouldBlock = 0;
+        try {
+            $acquired = self::native(
+                static function () use ($handle, $lock, &$wouldBlock): bool {
+                    return flock($handle, $lock === FileWriteLock::Exclusive ? LOCK_EX : LOCK_EX | LOCK_NB, $wouldBlock);
+                },
+                'Unable to lock file.',
+            );
+        } catch (FileWriteException $error) {
+            throw new FileWriteLockException($wouldBlock === 1, $error);
+        }
+        if (!$acquired) {
+            throw new FileWriteLockException($wouldBlock === 1);
+        }
+    }
+
+    private static function protect(string $path, int $mode): void
+    {
+        if (DIRECTORY_SEPARATOR === '/'
+            && !self::native(static fn (): bool => chmod($path, $mode), 'Unable to set file permissions.')) {
+            throw new FileWriteException('Unable to set file permissions.');
+        }
+    }
+
+    /** @return array{mode:int,dev:int,ino:int,nlink:int}|null */
+    private static function inspect(string $path): ?array
+    {
+        clearstatcache(true, $path);
+        // Missing and inaccessible paths may both produce a warning. Exclusive
+        // creation/opening remains authoritative; never guess the reason.
+        set_error_handler(static fn (): bool => true, E_WARNING | E_NOTICE);
+        try {
+            $stat = lstat($path);
+        } finally {
+            restore_error_handler();
+        }
+        if ($stat === false) {
+            return null;
+        }
+        self::assertRegular($stat);
+        return $stat;
+    }
+
+    /**
+     * @param resource $handle
+     * @return array{mode:int,dev:int,ino:int,nlink:int}
+     */
+    private static function stat(mixed $handle): array
+    {
+        $stat = self::native(static fn () => fstat($handle), 'Unable to inspect opened file.');
+        if ($stat === false) {
+            throw new FileWriteException('Unable to inspect opened file.');
+        }
+        self::assertRegular($stat);
+        return $stat;
+    }
+
+    /** @param array{mode:int,dev:int,ino:int,nlink:int} $stat */
+    private static function assertRegular(array $stat): void
+    {
+        if (($stat['mode'] & 0o170000) !== 0o100000
+            || (DIRECTORY_SEPARATOR === '/' && $stat['nlink'] !== 1)) {
+            throw new FileWriteException('Expected a regular file without symbolic or hard links.');
+        }
+    }
+
+    /**
+     * @param resource $handle
+     * @param array{mode:int,dev:int,ino:int,nlink:int}|null $expected
+     */
+    private static function verify(mixed $handle, string $path, ?array $expected): void
+    {
+        $opened = self::stat($handle);
+        if ($expected !== null && !self::sameFile($opened, $expected)) {
+            throw new FileWriteException('Destination changed during opening.');
+        }
+        self::verifyPath($path, $opened);
+    }
+
+    /** @param array{mode:int,dev:int,ino:int,nlink:int} $expected */
+    private static function verifyPath(string $path, array $expected): void
+    {
+        $named = self::inspect($path);
+        if ($named === null || !self::sameFile($named, $expected)) {
+            throw new FileWriteException('File path no longer identifies the opened file.');
+        }
+    }
+
+    /**
+     * @param array{mode:int,dev:int,ino:int,nlink:int} $a
+     * @param array{mode:int,dev:int,ino:int,nlink:int} $b
+     */
+    private static function sameFile(array $a, array $b): bool
+    {
+        return DIRECTORY_SEPARATOR !== '/' || ($a['dev'] === $b['dev'] && $a['ino'] === $b['ino']);
+    }
+
+    /** @param resource $handle */
+    private static function close(mixed $handle, ?Throwable $failure): void
+    {
+        try {
+            if (!self::native(static fn (): bool => fclose($handle), 'Unable to close file.')) {
+                throw new FileWriteException('Unable to close file.');
+            }
+        } catch (FileWriteException $cleanup) {
+            if ($failure !== null) {
+                throw new FileWriteCleanupException($failure, $cleanup);
+            }
+            throw $cleanup;
+        }
+    }
+
+    /**
+     * Translate native diagnostics only within a single I/O operation.
+     * @template T
+     * @param callable():T $operation
+     * @return T
+     */
+    private static function native(callable $operation, string $message): mixed
+    {
+        set_error_handler(
+            static function (int $severity, string $error, string $file, int $line): never {
+                throw new ErrorException($error, 0, $severity, $file, $line);
+            },
+            E_WARNING | E_NOTICE,
+        );
+        try {
+            return $operation();
+        } catch (ErrorException $error) {
+            throw new FileWriteException($message, previous: $error);
+        } finally {
+            restore_error_handler();
+        }
+    }
+}

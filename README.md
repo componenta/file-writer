@@ -1,0 +1,118 @@
+# Componenta File Writer
+
+[Русский](README.ru.md)
+
+Complete binary-safe writes, append, exclusive creation and atomic file replacement for local regular files. Requires PHP 8.4+ within PHP 8.x and [componenta/resource-stream-writer](https://github.com/componenta/resource-stream-writer) 1.x. No PSR-7 dependency.
+
+## Installation
+
+```sh
+composer require componenta/file-writer:^1.0
+```
+
+## Quick start
+
+```php
+use Componenta\Stdlib\FileWriter;
+use Componenta\Stdlib\FileWriteOptions;
+
+FileWriter::writeAtomic($authorizedPath, '{"enabled":true}');
+FileWriter::append($authorizedLogPath, "event\n");
+FileWriter::create($authorizedNewPath, 'content', new FileWriteOptions(maxBytes: 1024));
+```
+
+The application authorizes the paths and owns domain-specific coordination, serialization and PHP OPcache invalidation. The writer owns and closes all file handles it opens.
+
+## API
+
+### write()
+
+`write(string $path, string|iterable $content, FileWriteLock $lock = FileWriteLock::Exclusive, FileWriteOptions $options = new FileWriteOptions()): void`
+
+Replaces contents in place, creating a file if absent. Existing files are opened for reading and writing, verified and locked before truncation. Returns nothing on success. A failed write can leave an empty or partially written file.
+
+### append()
+
+`append(string $path, string|iterable $content, FileWriteLock $lock = FileWriteLock::Exclusive, FileWriteOptions $options = new FileWriteOptions()): void`
+
+Appends without truncation, creating a file if absent. Existing files use native append mode. Returns nothing. Prior and partially appended bytes remain on failure; no rollback is attempted.
+
+### create()
+
+`create(string $path, string|iterable $content, FileWriteOptions $options = new FileWriteOptions()): void`
+
+Exclusively creates a previously absent file. An existing destination is never overwritten. The new name may be visible before the write completes. Attempts to remove its own incomplete file on failure. Returns nothing.
+
+### writeAtomic()
+
+`writeAtomic(string $path, string|iterable $content, FileWriteOptions $options = new FileWriteOptions()): void`
+
+Creates a unique temporary file exclusively in the destination directory, writes and closes it, then publishes it using the native atomic replacement operation. A failure before publication preserves the previous destination, subject to concurrent external changes. Returns nothing. On filesystems supporting atomic replacement, readers see either the old file or the complete replacement. No fallback to unlink-then-rename; an unsupported replacement fails. Concurrent publishers use last-successful-rename semantics, not compare-and-swap.
+
+### Shared arguments and failures
+
+| Argument | Description |
+| --- | --- |
+| $path | Caller-authorized local regular file path, absolute or relative; missing files may be created. |
+| $content | Binary string or iterable of strings, consumed once; empty contents and chunks are permitted. |
+| $lock | Optional exclusive-lock policy for in-place writes and append. |
+| $options | Immutable write policy; defaults described below. |
+
+All four methods return void. They throw `InvalidArgumentException` for invalid arguments, non-string chunks or explicit POSIX permissions on unsupported platforms, and `FileWriteExceptionInterface` for expected file I/O, locking, limit or cleanup failures. Producer exceptions propagate unchanged when cleanup succeeds.
+
+## FileWriteOptions
+
+`__construct(?int $maxBytes = null, ?int $permissions = null, ?int $directoryPermissions = null, bool $sync = false)`
+
+| Property | Meaning |
+| --- | --- |
+| maxBytes | Nonnegative limit on newly written bytes, not final file size. null means unlimited. Strings are checked before file mutation; iterables are checked before each chunk. |
+| permissions | POSIX mode 0000–0777. null preserves existing permission bits and defaults new files to 0600. Explicit values override this policy. |
+| directoryPermissions | POSIX mode 0000–0777 for recursively creating missing parent directories, subject to umask. null requires existing parents. The mode argument has platform-native behavior. |
+| sync | Request fsync on the file before close; default false. Always flushes PHP buffers. Does not sync the containing directory. |
+
+The constructor throws `InvalidArgumentException` for invalid numeric values. Options are read-only.
+
+## FileWriteLock
+
+| Case | Meaning |
+| --- | --- |
+| None | No advisory lock. |
+| Exclusive | Wait for an exclusive lock (default); no library-imposed timeout. |
+| ExclusiveNonBlocking | Attempt an exclusive lock without waiting. |
+
+Locks coordinate with FileReader's shared locks when both use the same opened file. They are held until the handle is closed. Atomic replacement changes the file identity; it does not lock the destination and cannot replace application-level coordination for multi-step updates. Nonblocking acquisition is not asynchronous I/O.
+
+## Exceptions
+
+All file failures are in `Componenta\Stdlib\Exception`.
+
+| Type | Meaning |
+| --- | --- |
+| FileWriteExceptionInterface | Marker for expected file write failures. |
+| FileWriteException | Invalid destination, unavailable file, native operation or publication failure. |
+| FileWriteLimitException | The configured byte limit was exceeded; maxBytes exposes the limit. |
+| FileWriteLockException | Requested lock failed; wouldBlock distinguishes reported contention. |
+| FileWriteCleanupException | Both primary operation and cleanup failed; writeFailure retains the primary error and getPrevious() the cleanup error. |
+
+```php
+use Componenta\Stdlib\Exception\FileWriteExceptionInterface;
+use Componenta\Stdlib\Exception\FileWriteLockException;
+use Componenta\Stdlib\FileWriter;
+use Componenta\Stdlib\FileWriteLock;
+
+try {
+    FileWriter::append($authorizedPath, "event\n", FileWriteLock::ExclusiveNonBlocking);
+} catch (FileWriteLockException $error) {
+    if (!$error->wouldBlock) {
+        throw $error;
+    }
+    // Handle contention according to application policy.
+} catch (FileWriteExceptionInterface $error) {
+    // Handle an expected file failure.
+}
+```
+
+## Safety and limits
+
+Use only caller-authorized paths in trusted directories. URLs, wrappers, NUL, directories, final symbolic links, special files and (on POSIX) hard-linked files are rejected. Existing parent symlinks are not prohibited. Opened-file verification reduces races but cannot prevent all concurrent path replacement or provide authorization. On non-POSIX systems identity and permissions guarantees are weaker. Native creation can initially expose an empty file subject to umask; POSIX permissions are set before content is written. Atomic replacement does not preserve ownership, ACLs, timestamps or other metadata. Cleanup can fail; the failure is reported. A successful atomic rename is not a power-loss durability guarantee. A byte limit is not a time or memory bound. Producers must not concurrently mutate the destination or working directory.
