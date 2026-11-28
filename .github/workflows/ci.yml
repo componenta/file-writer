@@ -33,3 +33,5 @@ jobs:
           composer require --dev 'componenta/file-reader:dev-main' 'componenta/stream-reader:dev-main' 'componenta/stream-writer:dev-main' 'guzzlehttp/psr7:~3.6' --no-interaction
           composer dump-autoload --optimize --strict-ambiguous
           php integration/coinstall.php
+      - name: Verify streaming writes with a bounded PHP memory limit
+        run: php -d memory_limit=16M integration/streaming.php
