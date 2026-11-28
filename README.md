@@ -49,7 +49,7 @@ Returns nothing on success. Throws `InvalidArgumentException` for invalid input 
 
 `create(string $path, string|iterable $content, FileWriteOptions $options = new FileWriteOptions()): void`
 
-Exclusively creates a previously absent file. An existing destination is never overwritten. An observed existing regular destination causes `FileWriteDestinationExistsException` (a subtype of `FileWriteException`); unavailable or invalid paths are not reported as ordinary conflicts. The new name may be visible before the write completes. Attempts to remove its own incomplete file on failure. Returns nothing.
+Exclusively creates a previously absent file. An existing destination is never overwritten. An observed existing regular destination causes `FileWriteDestinationExistsException` (a subtype of `FileWriteException`); unavailable or invalid paths are not reported as ordinary conflicts. The new name may be visible before the write completes. The operation does not acquire a file lock: do not allow other writers to modify the newly created file before creation completes. Attempts to remove its own incomplete file on failure. Returns nothing.
 
 ### writeAtomic()
 
@@ -98,7 +98,7 @@ All file failures are in `Componenta\Stdlib\Exception`.
 | Type | Meaning |
 | --- | --- |
 | FileWriteExceptionInterface | Marker for expected file write failures. |
-| FileWriteException | Invalid destination, unavailable file, native operation or publication failure. |
+| FileWriteException | Invalid destination, unavailable file, native operation or publication failure, including directory inspection denied by PHP's filesystem restrictions. |
 | FileWriteDestinationExistsException | Exclusive creation encountered an existing regular file. |
 | FileWriteLimitException | The configured byte limit was exceeded; maxBytes exposes the limit. |
 | FileWriteLockException | Requested lock failed; wouldBlock distinguishes reported contention. |

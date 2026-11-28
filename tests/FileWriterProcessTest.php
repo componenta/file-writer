@@ -169,7 +169,7 @@ it('reports an unavailable native operation before mutating the file', function 
 })->with([
     'flock', 'ftruncate', 'fsync', 'fwrite', 'stream_get_meta_data', 'fflush',
     'fopen', 'fclose', 'fstat', 'lstat', 'realpath', 'rename', 'unlink',
-    'chmod', 'random_bytes', 'clearstatcache', 'set_error_handler', 'restore_error_handler',
+    'chmod', 'random_bytes', 'clearstatcache', 'set_error_handler', 'restore_error_handler', 'is_dir',
 ]);
 
 /**
@@ -280,3 +280,57 @@ it('preserves the original file on an actual operating-system write failure', fu
         arguments: [$operation],
     );
 })->with(['atomic', 'append']);
+
+
+it('translates restricted directory diagnostics into file exceptions without leaking warnings', function (): void {
+    FileWriter::create($this->path, 'original');
+    $outside = dirname($this->directory) . '/componenta-forbidden-' . bin2hex(random_bytes(8)) . '/file.bin';
+
+    withFileWriterChild(
+        <<<'PHP'
+        require $argv[1];
+        // Load the exception and writer dependencies before restricting file access.
+        class_exists(\Componenta\Stdlib\FileWriter::class);
+        class_exists(\Componenta\Stdlib\FileWriteOptions::class);
+        class_exists(\Componenta\Stdlib\Exception\FileWriteException::class);
+        $allowed = dirname($argv[1]) . PATH_SEPARATOR . dirname($argv[1], 2)
+            . PATH_SEPARATOR . dirname($argv[2]);
+        if (ini_set('open_basedir', $allowed) === false) {
+            exit(3);
+        }
+        $handler = static function (int $level, string $message, string $file, int $line): never {
+            throw new ErrorException('Diagnostic leaked to caller: ' . $message, 0, $level, $file, $line);
+        };
+        set_error_handler($handler);
+        try {
+            foreach ([null, 0700] as $mode) {
+                try {
+                    \Componenta\Stdlib\FileWriter::writeAtomic($argv[3], 'wrong',
+                        new \Componenta\Stdlib\FileWriteOptions(directoryPermissions: $mode));
+                    exit(4);
+                } catch (\Componenta\Stdlib\Exception\FileWriteException $failure) {
+                    if (!$failure->getPrevious() instanceof ErrorException
+                        || str_contains($failure->getPrevious()->getMessage(), 'Diagnostic leaked to caller')) {
+                        exit(5);
+                    }
+                }
+                $previous = set_error_handler(static fn (): bool => true);
+                restore_error_handler();
+                if ($previous !== $handler) {
+                    exit(6);
+                }
+            }
+            echo "restricted\n";
+        } finally {
+            restore_error_handler();
+        }
+        PHP,
+        $this->path,
+        static function (array $pipes, string $path) use ($outside): void {
+            expect(readFileWriterChildLine($pipes[1]))->toBe("restricted\n");
+            expect(file_get_contents($path))->toBe('original');
+            expect(file_exists(dirname($outside)))->toBeFalse();
+        },
+        arguments: [$outside],
+    );
+});

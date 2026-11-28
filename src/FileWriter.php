@@ -150,7 +150,7 @@ final class FileWriter
         }
         self::requireFunctions(
             'fopen', 'fclose', 'fwrite', 'stream_get_meta_data', 'fflush',
-            'realpath', 'lstat', 'fstat', 'clearstatcache', 'set_error_handler',
+            'realpath', 'is_dir', 'lstat', 'fstat', 'clearstatcache', 'set_error_handler',
             'restore_error_handler',
         );
         if ($options->permissions !== null) {
@@ -159,7 +159,7 @@ final class FileWriter
 
         $directory = dirname($path);
         $directoryPermissions = $options->directoryPermissions;
-        if (!is_dir($directory) && $directoryPermissions !== null) {
+        if ($directoryPermissions !== null && !self::isDirectory($directory)) {
             self::requireFunctions('mkdir');
             try {
                 $created = self::native(
@@ -168,24 +168,35 @@ final class FileWriter
                 );
             } catch (FileWriteException $failure) {
                 clearstatcache(true, $directory);
-                if (!is_dir($directory)) {
+                try {
+                    $exists = self::isDirectory($directory);
+                } catch (FileWriteException) {
+                    // The original mkdir diagnostic is the actionable cause.
+                    throw $failure;
+                }
+                if (!$exists) {
                     throw $failure;
                 }
                 $created = true;
             }
-            if (!$created && !is_dir($directory)) {
+            if (!$created && !self::isDirectory($directory)) {
                 throw new FileWriteException('Unable to create destination directory.');
             }
         }
         clearstatcache(true, $directory);
         $resolved = self::native(static fn () => realpath($directory), 'Unable to resolve destination directory.');
-        if ($resolved === false || !is_dir($resolved)) {
+        if ($resolved === false || !self::isDirectory($resolved)) {
             throw new FileWriteException('Destination directory is unavailable.');
         }
 
         // Anchor the path before calling a producer; its working-directory changes
         // must not redirect publication or cleanup. Preserve native parent resolution.
         return rtrim($resolved, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . basename($path);
+    }
+
+    private static function isDirectory(string $path): bool
+    {
+        return self::native(static fn (): bool => is_dir($path), 'Unable to inspect destination directory.');
     }
 
     /** @param string|iterable<string> $content */
