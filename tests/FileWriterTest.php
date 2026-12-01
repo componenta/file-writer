@@ -68,6 +68,37 @@ it('atomically publishes a complete replacement after consuming the iterable', f
     expect(glob($this->directory . '/.componenta-write-*'))->toBe([]);
 });
 
+it('publishes over a hard-linked name without writing through the old link', function (): void {
+    $name = $this->directory . '/linked.bin';
+    file_put_contents($this->path, 'original');
+    if (!@link($this->path, $name)) {
+        $this->markTestSkipped('The fixture filesystem does not support hard links.');
+    }
+    FileWriter::replaceAtomic($name, ['new', ' data']);
+
+    expect(file_get_contents($name))->toBe('new data')
+        ->and(file_get_contents($this->path))->toBe('original')
+        ->and(glob($this->directory . '/.componenta-write-*'))->toBe([]);
+});
+
+it('derives replacement permissions from the new inode and the requested mask', function (): void {
+    if (DIRECTORY_SEPARATOR !== '/') {
+        $this->markTestSkipped('POSIX permissions are unavailable.');
+    }
+    file_put_contents($this->path, 'previous');
+    chmod($this->path, 0600);
+    $previous = umask(0);
+    try {
+        FileWriter::replaceAtomic($this->path, 'published', createdPermissionsMask: 0o755);
+
+        clearstatcache(true, $this->path);
+        expect(file_get_contents($this->path))->toBe('published')
+            ->and(fileperms($this->path) & 0o777)->toBe(0644);
+    } finally {
+        umask($previous);
+    }
+});
+
 it('preserves a previous file and removes temporary data on an iterable failure', function (): void {
     FileWriter::create($this->path, 'old');
     $failure = new LogicException('producer failed');

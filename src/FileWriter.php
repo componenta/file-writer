@@ -113,10 +113,45 @@ final class FileWriter
         string|iterable $content,
         FileWriteOptions $options = new FileWriteOptions(),
     ): void {
+        self::publishAtomic($path, $content, $options, null);
+    }
+
+    /**
+     * Atomically replace a trusted local directory entry using the new file's native creation mode.
+     * A symbolic or hard link at the destination is replaced as a name; its target is not written.
+     * The native rename operation determines whether the destination can be replaced.
+     *
+     * @param string|iterable<string> $content
+     * @param int $createdPermissionsMask POSIX mask for the new file's mode, unless options specify permissions.
+     * @throws InvalidArgumentException
+     * @throws FileWriteExceptionInterface
+     */
+    public static function replaceAtomic(
+        string $path,
+        string|iterable $content,
+        FileWriteOptions $options = new FileWriteOptions(),
+        int $createdPermissionsMask = 0o777,
+    ): void {
+        if ($createdPermissionsMask < 0 || $createdPermissionsMask > 0o777) {
+            throw new InvalidArgumentException('Created permissions mask must be between 0000 and 0777.');
+        }
+
+        self::publishAtomic($path, $content, $options, $createdPermissionsMask);
+    }
+
+    /** @param string|iterable<string> $content */
+    private static function publishAtomic(
+        string $path,
+        string|iterable $content,
+        FileWriteOptions $options,
+        ?int $createdPermissionsMask,
+    ): void {
         self::requireFunctions('rename', 'unlink', 'random_bytes');
-        self::requirePermissions();
+        if ($createdPermissionsMask !== 0o777) {
+            self::requirePermissions();
+        }
         $path = self::prepare($path, $content, $options);
-        self::publish($path, $content, $options, true);
+        self::publish($path, $content, $options, true, $createdPermissionsMask);
     }
 
     /** @param string|iterable<string> $content */
@@ -311,8 +346,9 @@ final class FileWriter
         string|iterable $content,
         FileWriteOptions $options,
         bool $atomic,
+        ?int $createdPermissionsMask = null,
     ): void {
-        $existing = self::inspect($path);
+        $existing = $createdPermissionsMask === null ? self::inspect($path) : null;
         if (!$atomic && $existing !== null) {
             throw new FileWriteDestinationExistsException('Destination file already exists.');
         }
@@ -349,14 +385,19 @@ final class FileWriter
             try {
                 $owned = self::stat($handle);
                 self::verify($handle, $target, $owned);
-                $mode = $options->permissions ?? ($existing === null ? 0o600 : ($existing['mode'] & 0o777));
-                // Restrict access before writing even if the published file will
-                // be readable by other users. Apply final permissions only after
-                // the complete payload and the opened identity have been checked.
-                self::protect($target, 0o600);
+                $defaultMode = $createdPermissionsMask === null
+                    ? (($existing['mode'] ?? 0o600) & 0o777)
+                    : ($owned['mode'] & $createdPermissionsMask);
+                $mode = $options->permissions ?? $defaultMode;
+                $privateWhileWriting = $createdPermissionsMask === null || $options->permissions !== null;
+                if ($privateWhileWriting) {
+                    self::protect($target, 0o600);
+                } elseif ($createdPermissionsMask !== 0o777) {
+                    self::protect($target, $mode);
+                }
                 self::writeContents($handle, $content, $options);
                 self::verify($handle, $target, $owned);
-                if ($mode !== 0o600) {
+                if ($privateWhileWriting && $mode !== 0o600) {
                     self::protect($target, $mode);
                 }
                 self::synchronize($handle, $options);
@@ -368,9 +409,12 @@ final class FileWriter
             }
 
             if ($atomic) {
-                // Check again before publication. This is not a compare-and-swap
-                // or an authorization boundary against an untrusted directory.
-                self::inspect($path);
+                // The strict operation also validates the existing destination.
+                // The directory-entry operation leaves the destination to rename.
+                // Neither mode is a compare-and-swap or an authorization boundary.
+                if ($createdPermissionsMask === null) {
+                    self::inspect($path);
+                }
                 self::verifyPath($target, $owned);
                 if (!self::native(static fn (): bool => rename($target, $path), 'Unable to publish file.')) {
                     throw new FileWriteException('Unable to publish file.');
