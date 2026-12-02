@@ -79,6 +79,9 @@ final class FileWriter
         }
         self::requireLock($lock);
         self::requireTruncate();
+        if (PHP_INT_SIZE === 4) {
+            self::requireFunctions('fseek', 'fread', 'feof');
+        }
         $path = self::prepare($path, $content, $options);
         self::inPlace($path, $content, $lock, $options, true, rollback: true);
     }
@@ -251,6 +254,8 @@ final class FileWriter
         bool $append,
         bool $rollback = false,
     ): void {
+        $checkLength = $rollback && PHP_INT_SIZE === 4;
+        $mode = $append ? ($checkLength ? 'a+b' : 'ab') : 'cb';
         $existing = self::inspect($path);
         $created = false;
         if ($existing === null) {
@@ -265,10 +270,10 @@ final class FileWriter
                 if ($existing === null) {
                     throw $error;
                 }
-                $handle = self::open($path, $append ? 'ab' : 'cb');
+                $handle = self::open($path, $mode);
             }
         } else {
-            $handle = self::open($path, $append ? 'ab' : 'cb');
+            $handle = self::open($path, $mode);
         }
 
         if ($created && $append) {
@@ -288,7 +293,7 @@ final class FileWriter
             } finally {
                 self::close($handle, $openingFailure);
             }
-            $handle = self::open($path, 'ab');
+            $handle = self::open($path, $mode);
         }
         $failure = null;
         $originalSize = null;
@@ -296,6 +301,7 @@ final class FileWriter
             self::verify($handle, $path, $existing);
             self::lock($handle, $lock);
             self::verify($handle, $path, $existing);
+            $verifiedSize = $checkLength ? self::originalLength($handle) : null;
 
             if ($options->permissions !== null || $created) {
                 self::protect($path, $options->permissions ?? 0o600);
@@ -309,11 +315,7 @@ final class FileWriter
             }
 
             if ($rollback) {
-                $size = self::stat($handle)['size'];
-                if ($size < 0) {
-                    throw new FileWriteException('Invalid original file length.');
-                }
-                $originalSize = $size;
+                $originalSize = $verifiedSize ?? self::originalLength($handle);
             }
             self::writeContents($handle, $content, $options);
             self::verify($handle, $path, $existing);
@@ -494,6 +496,53 @@ final class FileWriter
 
     /**
      * @param resource $handle
+     * @return int<0, max>
+     */
+    private static function originalLength(mixed $handle): int
+    {
+        $size = self::stat($handle)['size'];
+        if ($size < 0) {
+            throw new FileWriteException('Invalid original file length.');
+        }
+        if (PHP_INT_SIZE === 4) {
+            self::verifyRollbackLength($handle, $size);
+        }
+
+        return $size;
+    }
+
+    /**
+     * @param resource $handle
+     * @param int<0, max> $size
+     */
+    private static function verifyRollbackLength(mixed $handle, int $size): void
+    {
+        $message = 'Unable to verify original file length for append rollback.';
+        $verified = self::native(
+            static function () use ($handle, $size): bool {
+                // A wrapped stat size can be positive. Verify the last byte
+                // and EOF at the reported boundary on the locked descriptor.
+                if (fseek($handle, max(0, $size - 1), SEEK_SET) !== 0) {
+                    return false;
+                }
+                if ($size > 0) {
+                    $lastByte = fread($handle, 1);
+                    if ($lastByte === false || $lastByte === '') {
+                        return false;
+                    }
+                }
+
+                return fread($handle, 1) === '' && feof($handle) && fseek($handle, 0, SEEK_END) === 0;
+            },
+            $message,
+        );
+        if (!$verified) {
+            throw new FileWriteException($message);
+        }
+    }
+
+    /**
+     * @param resource $handle
      * @param int<0, max> $size
      */
     private static function restoreLength(mixed $handle, int $size, FileWriteOptions $options): void
@@ -548,7 +597,7 @@ final class FileWriter
         // On POSIX use nonblocking acquisition until the opened descriptor is
         // verified as a regular file. O_NONBLOCK has no effect on regular files.
         // Exclusive creation cannot open an existing FIFO.
-        if (DIRECTORY_SEPARATOR === '/' && ($mode === 'ab' || $mode === 'cb')) {
+        if (DIRECTORY_SEPARATOR === '/' && ($mode === 'ab' || $mode === 'a+b' || $mode === 'cb')) {
             $mode .= 'n';
         }
         $handle = self::native(static fn () => fopen($path, $mode), 'Unable to open file.');

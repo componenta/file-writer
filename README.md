@@ -45,6 +45,8 @@ Appends a record under an exclusive lock. If writing, flushing, synchronizing or
 
 Returns nothing on success. Throws `InvalidArgumentException` for invalid input or an unlocked policy; expected file failures implement `FileWriteExceptionInterface`. If rollback fails, `FileWriteCleanupException` retains the original failure and the restoration failure. Producer exceptions propagate unchanged when restoration and cleanup succeed.
 
+On 32-bit PHP, this operation also needs read permission on the same file. Before writing or consuming the producer, it verifies the original length on the locked append handle. An unverified length raises `FileWriteException` before writing.
+
 ### replaceAtomic()
 
 Publishes to a trusted local directory entry with the new file's native creation mode. Use this when the mode should come from the destination directory and process umask. The optional `createdPermissionsMask` filters the resulting POSIX mode. An explicit `FileWriteOptions::permissions` overrides the mask.
