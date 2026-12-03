@@ -325,7 +325,7 @@ final class FileWriter
             if ($originalSize !== null) {
                 try {
                     self::restoreLength($handle, $originalSize, $options);
-                } catch (FileWriteException $restoreFailure) {
+                } catch (Throwable $restoreFailure) {
                     $failure = new FileWriteCleanupException($error, $restoreFailure);
                 }
             }
@@ -434,7 +434,7 @@ final class FileWriter
                 if (!self::native(static fn (): bool => unlink($target), 'Unable to remove incomplete file.')) {
                     throw new FileWriteException('Unable to remove incomplete file.');
                 }
-            } catch (FileWriteException $cleanup) {
+            } catch (Throwable $cleanup) {
                 throw new FileWriteCleanupException($error, $cleanup);
             }
             throw $error;
@@ -723,7 +723,7 @@ final class FileWriter
             if (!self::native(static fn (): bool => fclose($handle), 'Unable to close file.')) {
                 throw new FileWriteException('Unable to close file.');
             }
-        } catch (FileWriteException $cleanup) {
+        } catch (Throwable $cleanup) {
             if ($failure !== null) {
                 throw new FileWriteCleanupException($failure, $cleanup);
             }

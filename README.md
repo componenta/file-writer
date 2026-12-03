@@ -147,3 +147,5 @@ On POSIX, in-place write and append open existing destinations in nonblocking mo
 On POSIX, all owned writer descriptors are opened close-on-exec. Executed children spawned by producers cannot retain these descriptors or their advisory locks. Fork without exec still requires application coordination.
 
 The audit integration suite also verifies the three reader APIs, both hashers and StreamIterator against a 32 MiB file under a 16 MiB PHP memory limit. It records the resolved source commit of each candidate dependency. The Linux CI additionally runs a native i386 PHP image against sparse files beyond the signed and unsigned 32-bit size boundaries.
+
+When rollback, close or removal of an incomplete publication throws while another failure is active, `FileWriteCleanupException` retains the primary failure in `writeFailure` and the cleanup failure in `getPrevious()`, even for unexpected cleanup throwables. Multiple cleanup failures form a nested chain. A standalone unexpected programming error is not reclassified as an ordinary I/O error.
