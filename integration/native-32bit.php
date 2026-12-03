@@ -78,6 +78,7 @@ foreach (['signed.bin', 'unsigned.bin'] as $name) {
     check32(is_resource($native), 'Cannot open sparse fixture.');
     try {
         check32(ResourceStreamReader::readRange($native, 32, 5) === 'RANGE', 'Wrong native range.');
+        check32(ResourceStreamReader::readRange($native, PHP_INT_MAX - 7, 4) === 'NEAR', 'Wrong native range near PHP_INT_MAX.');
         try {
             check32(ResourceStreamReader::readTail($native, 8) === 'REALTAIL', 'Wrong native tail returned successfully.');
         } catch (ResourceStreamReadExceptionInterface) {
@@ -86,10 +87,8 @@ foreach (['signed.bin', 'unsigned.bin'] as $name) {
 
         $psr = Utils::streamFor($native);
         try {
-            try {
-                check32(StreamReader::readRange($psr, 32, 5) === 'RANGE', 'Wrong PSR range returned successfully.');
-            } catch (StreamExceptionInterface) {
-            }
+            check32(StreamReader::readRange($psr, 32, 5) === 'RANGE', 'PSR range depended on overflowing size metadata.');
+            check32(StreamReader::readRange($psr, PHP_INT_MAX - 7, 4) === 'NEAR', 'PSR range failed at a representable large offset.');
             try {
                 check32(StreamReader::readTail($psr, 8) === 'REALTAIL', 'Wrong PSR tail returned successfully.');
             } catch (StreamExceptionInterface) {
