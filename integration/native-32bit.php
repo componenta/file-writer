@@ -10,6 +10,9 @@ use Componenta\Stdlib\FileReader;
 use Componenta\Stdlib\FileReadLock;
 use Componenta\Stdlib\FileWriter;
 use Componenta\Stdlib\ResourceStreamReader;
+use Componenta\Stdlib\ResourceStreamReadMode;
+use Componenta\Stdlib\StreamReadMode;
+use Componenta\Stdlib\StreamIterator;
 use Componenta\Stdlib\StreamReader;
 use GuzzleHttp\Psr7\Utils;
 
@@ -94,6 +97,34 @@ foreach (['signed.bin', 'unsigned.bin'] as $name) {
             } catch (StreamExceptionInterface) {
             }
             check32($psr->tell() === 0, 'PSR reader failed to restore the initial position.');
+
+            // A representable key is valid even near PHP_INT_MAX; the next
+            // unrepresentable key must not be published as a negative offset.
+            $psr->seek(PHP_INT_MAX - 7);
+            $iterator = new StreamIterator($psr, 4);
+            $iterator->next();
+            check32($iterator->valid() && $iterator->key() === PHP_INT_MAX - 7
+                && $iterator->current() === 'NEAR', 'Wrong first iterator chunk near the integer boundary.');
+            $iterator->next();
+            check32($iterator->valid() && $iterator->key() === PHP_INT_MAX - 3
+                && $iterator->current() === "\0\0\0\0", 'Wrong second iterator chunk near the integer boundary.');
+            try {
+                $iterator->next();
+                throw new LogicException('An unrepresentable iterator offset was accepted.');
+            } catch (RuntimeException) {
+                check32(!$iterator->valid() && $iterator->current() === '', 'Iterator published stale bytes after overflow.');
+            }
+
+            // Sequential Consume does not capture an unrepresentable cursor.
+            // These relative seeks are representable even when the absolute
+            // position is outside PHP's integer range.
+            check32(fseek($native, -8, SEEK_END) === 0, 'Cannot position native cursor near the true end.');
+            check32(ResourceStreamReader::readPrefix($native, 8, ResourceStreamReadMode::Consume) === 'REALTAIL',
+                'Native consume incorrectly depended on an absolute cursor.');
+            $psr->seek(-8, SEEK_END);
+            check32(StreamReader::readPrefix($psr, 8, StreamReadMode::Consume) === 'REALTAIL',
+                'PSR consume incorrectly depended on an absolute cursor.');
+
         } finally {
             $psr->detach();
         }

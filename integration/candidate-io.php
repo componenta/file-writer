@@ -127,6 +127,27 @@ try {
             $psr->close();
         }
     }
+    // A real write-only borrowed stream cannot be treated as hashable,
+    // even when its underlying file is empty.
+    $writeOnly = fopen($path, 'wb');
+    if ($writeOnly === false) {
+        throw new RuntimeException('Cannot open write-only integration fixture.');
+    }
+    $borrowed = Utils::streamFor($writeOnly);
+    try {
+        same($borrowed->isReadable(), false, 'write-only fixture readability');
+        try {
+            (new Hasher())->hash($borrowed);
+            throw new LogicException('Unreadable stream accepted for hashing.');
+        } catch (RuntimeException $error) {
+            same($error->getMessage(), 'Stream is not readable.', 'unreadable hash error');
+        }
+        same($borrowed->isWritable(), true, 'hasher preserved write-only resource ownership');
+        same($borrowed->tell(), 0, 'unreadable hash preserved cursor');
+    } finally {
+        $borrowed->close();
+    }
+
     printf("Verified %d deterministic binary candidate cases across file, native and PSR IO, hashes, locks and iteration.\n", $cases);
 } finally {
     foreach ([$path, $lockPath] as $entry) {
