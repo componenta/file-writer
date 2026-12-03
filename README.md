@@ -143,3 +143,5 @@ The library does not suspend execution itself. A blocking file lock or write can
 For a streaming transformation of a file using `FileReader::readChunks()` on the same path, use `writeAtomic()` so the source remains available until the producer finishes. In-place `write()` truncates before consuming the producer and can deadlock if it attempts to acquire a shared lock on that same file. Do not use append operations with a producer reading the growing destination.
 
 On POSIX, in-place write and append open existing destinations in nonblocking mode to avoid hanging if a regular file is replaced by a named pipe between path inspection and open. The opened descriptor must still pass regular-file and identity checks; this does not make file I/O or lock acquisition asynchronous.
+
+On POSIX, all owned writer descriptors are opened close-on-exec. Executed children spawned by producers cannot retain these descriptors or their advisory locks. Fork without exec still requires application coordination.

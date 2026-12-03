@@ -597,8 +597,13 @@ final class FileWriter
         // On POSIX use nonblocking acquisition until the opened descriptor is
         // verified as a regular file. O_NONBLOCK has no effect on regular files.
         // Exclusive creation cannot open an existing FIFO.
-        if (DIRECTORY_SEPARATOR === '/' && ($mode === 'ab' || $mode === 'a+b' || $mode === 'cb')) {
-            $mode .= 'n';
+        if (DIRECTORY_SEPARATOR === '/') {
+            if ($mode === 'ab' || $mode === 'a+b' || $mode === 'cb') {
+                $mode .= 'n';
+            }
+            // Producers may spawn processes while this descriptor is open.
+            // Prevent an exec'd child from retaining data or advisory locks.
+            $mode .= 'e';
         }
         $handle = self::native(static fn () => fopen($path, $mode), 'Unable to open file.');
         if ($handle === false) {
