@@ -19,6 +19,17 @@ use Random\Randomizer;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
+// Record the resolved source commits rather than merely the requested branch names.
+foreach (['file-reader', 'resource-stream-reader', 'stream-reader', 'file-writer',
+    'resource-stream-writer', 'stream-writer', 'file-hasher', 'hasher', 'stream-iterator',
+    'file-lock', 'clock'] as $name) {
+    $package = 'componenta/' . $name;
+    printf("%s %s %s\n", $package,
+        \Composer\InstalledVersions::getPrettyVersion($package) ?? '(unknown version)',
+        \Composer\InstalledVersions::getReference($package) ?? '(root checkout)');
+}
+
+
 function same(mixed $actual, mixed $expected, string $context): void
 {
     if ($actual !== $expected) {

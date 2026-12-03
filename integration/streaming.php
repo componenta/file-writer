@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 use Componenta\Stdlib\FileWriteOptions;
 use Componenta\Stdlib\FileWriter;
+use Componenta\Stdlib\FileHasher;
+use Componenta\Stdlib\FileReader;
+use Componenta\Stdlib\Hasher;
+use Componenta\Stdlib\ResourceStreamReader;
+use Componenta\Stdlib\StreamReader;
+use Componenta\Stdlib\StreamIterator;
 use Componenta\Stdlib\ResourceStreamWriter;
 use Componenta\Stdlib\StreamWriter;
 use GuzzleHttp\Psr7\Utils;
@@ -49,6 +55,19 @@ function verifyStream(mixed $stream, string $expected): void
     checkStreaming(hash_final($digest) === $expected, 'Binary stream contents differ.');
 }
 
+/** @param iterable<string> $chunks */
+function verifyChunks(iterable $chunks, string $expected, string $label): void
+{
+    $digest = hash_init('sha256');
+    $count = 0;
+    foreach ($chunks as $chunk) {
+        $count += strlen($chunk);
+        hash_update($digest, $chunk);
+    }
+    checkStreaming($count === TOTAL_BYTES, $label . ': incorrect byte count.');
+    checkStreaming(hash_final($digest) === $expected, $label . ': incorrect digest.');
+}
+
 // The input is twice the process's configured memory limit. An accidental
 // collection of all chunks into one string or array must fail this check.
 checkStreaming(ini_get('memory_limit') === '16M', 'Run with -d memory_limit=16M.');
@@ -90,6 +109,32 @@ try {
     FileWriter::writeAtomic($path, binaryChunks(), new FileWriteOptions(maxBytes: TOTAL_BYTES));
     checkStreaming(filesize($path) === TOTAL_BYTES, 'Incorrect published file size.');
     checkStreaming(hash_file('sha256', $path) === $expected, 'Binary file contents differ.');
+
+    // Exercise every checked reader and hasher on input twice the memory limit.
+    // The digest oracle above never collects more than a single generated chunk.
+    checkStreaming((new FileHasher())->hashFile($path) === $expected, 'Checked file hash differs.');
+    verifyChunks(FileReader::readChunks($path, CHUNK_BYTES), $expected, 'File reader');
+
+    $read = fopen($path, 'rb');
+    checkStreaming(is_resource($read), 'Unable to open reader fixture.');
+    $stream = null;
+    try {
+        verifyChunks(ResourceStreamReader::readChunks($read, CHUNK_BYTES), $expected, 'Native reader');
+        checkStreaming(ftell($read) === 0, 'Native reader failed to restore the position.');
+        $stream = Utils::streamFor($read);
+        verifyChunks(StreamReader::readChunks($stream, CHUNK_BYTES), $expected, 'PSR reader');
+        checkStreaming($stream->tell() === 0, 'PSR reader failed to restore the position.');
+        checkStreaming((new Hasher())->hash($stream) === $expected, 'Checked PSR hash differs.');
+        checkStreaming($stream->tell() === 0, 'Hasher failed to rewind.');
+        verifyChunks(new StreamIterator($stream, CHUNK_BYTES), $expected, 'Stream iterator');
+    } finally {
+        if ($stream !== null) {
+            $stream->close();
+        } elseif (is_resource($read)) {
+            fclose($read);
+        }
+    }
+
 } finally {
     if (is_file($path)) {
         unlink($path);
@@ -98,7 +143,7 @@ try {
 }
 
 printf(
-    "All three writers streamed %d bytes each under memory_limit=%s; peak PHP memory: %d bytes.\n",
+    "All writers, readers, hashers and the stream iterator verified %d bytes each under memory_limit=%s; peak PHP memory: %d bytes.\n",
     TOTAL_BYTES,
     ini_get('memory_limit'),
     memory_get_peak_usage(true),

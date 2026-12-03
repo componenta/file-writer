@@ -145,3 +145,5 @@ For a streaming transformation of a file using `FileReader::readChunks()` on the
 On POSIX, in-place write and append open existing destinations in nonblocking mode to avoid hanging if a regular file is replaced by a named pipe between path inspection and open. The opened descriptor must still pass regular-file and identity checks; this does not make file I/O or lock acquisition asynchronous.
 
 On POSIX, all owned writer descriptors are opened close-on-exec. Executed children spawned by producers cannot retain these descriptors or their advisory locks. Fork without exec still requires application coordination.
+
+The audit integration suite also verifies the three reader APIs, both hashers and StreamIterator against a 32 MiB file under a 16 MiB PHP memory limit. It records the resolved source commit of each candidate dependency. The Linux CI additionally runs a native i386 PHP image against sparse files beyond the signed and unsigned 32-bit size boundaries.
