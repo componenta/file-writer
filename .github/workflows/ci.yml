@@ -44,3 +44,17 @@ jobs:
           php integration/candidate-io.php
       - name: Verify streaming writes with a bounded PHP memory limit
         run: php -d memory_limit=16M integration/streaming.php
+      - name: Verify native 32-bit PHP and sparse files beyond signed and unsigned 32-bit boundaries
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixtures="$(mktemp -d)"
+          trap 'rm -rf "$fixtures"' EXIT
+          python3 integration/sparse-fixtures.py create "$fixtures"
+          docker run --rm --platform linux/386 --network none \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/app:ro" -v "$fixtures:/fixtures" -w /app \
+            "php:${{ matrix.php }}-cli-bookworm" \
+            sh -ec 'php -d memory_limit=32M integration/native-32bit.php /fixtures; php integration/candidate-io.php'
+          python3 integration/sparse-fixtures.py verify "$fixtures"
