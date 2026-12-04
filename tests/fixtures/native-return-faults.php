@@ -46,9 +46,13 @@ namespace Componenta\Stdlib {
                 return false;
             }
         }
-        if ($stage === 'identity-changed' && $path === $GLOBALS['path']) {
-            \rename($path, $path . '.previous');
-            \file_put_contents($path, 'competitor');
+        if ($stage === 'identity-changed' && basename($path) === 'data.bin') {
+            // realpath may canonicalize drive-letter case, separators and
+            // short Windows directory names before calling fopen().
+            if (!\rename($path, $path . '.previous') || \file_put_contents($path, 'competitor') !== 10) {
+                throw new \LogicException('Cannot substitute the fixture.');
+            }
+            $GLOBALS['identitySubstituted'] = true;
         }
         return \fopen($path, $mode);
     }
@@ -164,6 +168,7 @@ namespace {
     $GLOBALS['fault'] = new ErrorException('native injected warning');
     $GLOBALS['randomFault'] = new \Random\RandomException('entropy unavailable');
     $GLOBALS['mkdirAttempted'] = false;
+    $GLOBALS['identitySubstituted'] = false;
     $GLOBALS['truncateCalls'] = $GLOBALS['flushCalls'] = $GLOBALS['syncCalls'] = $GLOBALS['closeCalls'] = 0;
     $missing = in_array($stage, ['open-race', 'create-conflict', 'create-directory-conflict',
         'open-false', 'append-create-chmod'], true);
@@ -208,7 +213,8 @@ namespace {
             checkFault($failure === null && $consumed, 'Recoverable race failed: ' . ($failure?->getMessage() ?? 'no input'));
             checkFault(file_get_contents($path) === ($stage === 'open-race' ? 'competitorpayload' : 'payload'), 'Race lost data.');
         } else {
-            checkFault($failure !== null, 'Expected fault did not fail.');
+            checkFault($stage !== 'identity-changed' || $GLOBALS['identitySubstituted'], 'File identity fault hook was not reached.');
+            checkFault($failure !== null, 'Expected fault did not fail: ' . $stage);
             $late = ['rename-false', 'unlink-false', 'flush-false', 'sync-false', 'rollback-false', 'rollback-flush-false', 'rollback-length-mismatch', 'close-false'];
             checkFault($consumed === in_array($stage, $late, true), 'Incorrect producer consumption.');
             $message = match ($stage) {
