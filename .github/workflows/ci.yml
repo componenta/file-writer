@@ -13,12 +13,21 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          coverage: none
+          coverage: ${{ runner.os == 'Linux' && matrix.php == '8.5' && 'xdebug' || 'none' }}
       - run: composer validate --strict
       - run: composer config repositories.resource-writer vcs https://github.com/componenta/resource-stream-writer
       - run: composer require 'componenta/resource-stream-writer:dev-audit/verified-2026-12-01' --no-update --no-interaction
       - run: composer install --no-interaction --prefer-dist
       - run: composer check
+      - name: Measure parent and child line coverage
+        if: matrix.os == 'ubuntu-latest' && matrix.php == '8.5'
+        run: composer coverage:processes
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.os == 'ubuntu-latest' && matrix.php == '8.5'
+        with:
+          name: process-coverage
+          path: .coverage/
+          include-hidden-files: true
       - name: Comparative PHPBench run
         if: matrix.os == 'ubuntu-latest' && matrix.php == '8.4'
         run: php vendor/bin/phpbench run --revs=20 --iterations=5 --report=aggregate

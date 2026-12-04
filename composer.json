@@ -24,7 +24,8 @@
         "check": [
             "@test",
             "@analyse"
-        ]
+        ],
+        "coverage:processes": "python3 tools/process-coverage.py"
     },
     "config": {
         "sort-packages": true,

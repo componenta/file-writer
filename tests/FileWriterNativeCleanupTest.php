@@ -11,7 +11,8 @@ it('retains the complete primary and cleanup failure chain and closes owned desc
     $path = $directory . DIRECTORY_SEPARATOR . 'data.bin';
     try {
         expect(file_put_contents($path, 'original'))->toBe(8);
-        $child = proc_open([PHP_BINARY, __DIR__ . '/fixtures/native-cleanup-faults.php', $path, $stage],
+        $child = proc_open([PHP_BINARY, ...((getenv('COMPONENTA_FILE_WRITER_COVERAGE_DIR') !== false)
+                ? ['-d', 'auto_prepend_file=' . __DIR__ . '/Support/CollectCoverage.php'] : []), __DIR__ . '/fixtures/native-cleanup-faults.php', $path, $stage],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         expect(is_resource($child))->toBeTrue();
         fclose($pipes[0]);

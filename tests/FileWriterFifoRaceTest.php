@@ -13,7 +13,8 @@ it('rejects a FIFO substituted during the native open without waiting or consumi
     $process = null;
     $pipes = [];
     try {
-        $process = proc_open([PHP_BINARY, __DIR__ . '/fixtures/substituted-fifo.php', $path, $operation],
+        $process = proc_open([PHP_BINARY, ...((getenv('COMPONENTA_FILE_WRITER_COVERAGE_DIR') !== false)
+                ? ['-d', 'auto_prepend_file=' . __DIR__ . '/Support/CollectCoverage.php'] : []), __DIR__ . '/fixtures/substituted-fifo.php', $path, $operation],
             [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         expect(is_resource($process))->toBeTrue();
         $deadline = hrtime(true) + 5_000_000_000;

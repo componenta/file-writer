@@ -195,6 +195,11 @@ function withFileWriterChild(
     array $phpOptions = [],
     array $arguments = [],
 ): void {
+    // The resource-limit fixture lowers the hard file-size limit to 8 bytes.
+    // It still executes during coverage, but cannot write a coverage report.
+    if (getenv('COMPONENTA_FILE_WRITER_COVERAGE_DIR') !== false && !str_contains($script, 'posix_setrlimit(')) {
+        $script = 'require ' . var_export(__DIR__ . '/Support/CollectCoverage.php', true) . '; ' . $script;
+    }
     $process = proc_open(
         [PHP_BINARY, ...$phpOptions, '-r', $script, '--', dirname(__DIR__) . '/vendor/autoload.php', $path, ...$arguments],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
