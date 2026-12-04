@@ -712,3 +712,87 @@ it('accepts a caller-authorized POSIX basename starting with data colon when exp
     FileWriter::create($path, 'ordinary');
     expect(file_get_contents($path))->toBe('ordinary');
 });
+
+
+it('rejects invalid Windows final names before creating requested parent directories', function (string $name): void {
+    if (DIRECTORY_SEPARATOR !== '\\') {
+        $this->markTestSkipped('Windows path semantics are required.');
+    }
+    $parent = $this->directory . '/must-not-create';
+    $path = $parent . '/' . $name;
+    $consumed = false;
+    $producer = (static function () use (&$consumed): Generator {
+        $consumed = true;
+        yield 'wrong';
+    })();
+    expect(fn () => FileWriter::write($path, $producer, options: new FileWriteOptions(directoryPermissions: 0700)))
+        ->toThrow(\Componenta\Stdlib\Exception\FileWriteException::class, 'Unsupported Windows file name or device path.');
+    expect($consumed)->toBeFalse();
+    expect(is_dir($parent))->toBeFalse();
+})->with([
+    'colon:ads', 'bad<name', 'bad>name', 'bad"name', 'bad|name', 'bad?name', 'bad*name', "bad\x01name",
+    'bad.', 'bad ', 'CON .txt', 'NUL', 'COM¹.txt', 'LPT².log', 'COM³', "COM\xB9.txt",
+    "LPT\xB2.txt", "COM\xB3.txt",
+]);
+
+it('rejects malformed final components before filesystem creation', function (string $suffix): void {
+    $parent = $this->directory . '/must-not-create';
+    $path = $parent . $suffix;
+    $consumed = false;
+    $producer = (static function () use (&$consumed): Generator {
+        $consumed = true;
+        yield 'wrong';
+    })();
+    expect(fn () => FileWriter::writeAtomic($path, $producer, new FileWriteOptions(directoryPermissions: 0700)))
+        ->toThrow(\Componenta\Stdlib\Exception\FileWriteException::class, 'Expected a local regular file path.');
+    expect($consumed)->toBeFalse();
+    expect(is_dir($parent))->toBeFalse();
+})->with(['/', '/.', '/..']);
+
+it('rejects mixed-case stream wrapper schemes before any wrapper call', function (): void {
+    $scheme = 'componentawritercase';
+    expect(stream_wrapper_register($scheme, FileWriterWrapperProbe::class))->toBeTrue();
+    FileWriterWrapperProbe::$calls = [];
+    try {
+        expect(fn () => FileWriter::writeAtomic(strtoupper($scheme) . '://parent/file', 'wrong',
+            new FileWriteOptions(directoryPermissions: 0700)))
+            ->toThrow(\Componenta\Stdlib\Exception\FileWriteException::class, 'Expected a local regular file path.');
+        expect(FileWriterWrapperProbe::$calls)->toBe([]);
+    } finally {
+        stream_wrapper_unregister($scheme);
+    }
+});
+
+it('preserves POSIX backslash basenames and rejects trailing Windows separators before creation', function (): void {
+    $path = $this->directory . '/name\\';
+    if (DIRECTORY_SEPARATOR === '/') {
+        FileWriter::create($path, 'literal');
+        expect(file_get_contents($path))->toBe('literal');
+    } else {
+        expect(fn () => FileWriter::create($path, 'wrong', new FileWriteOptions(directoryPermissions: 0700)))
+            ->toThrow(\Componenta\Stdlib\Exception\FileWriteException::class, 'Expected a local regular file path.');
+        expect(is_dir($this->directory . '/name'))->toBeFalse();
+    }
+});
+
+it('rejects explicit POSIX permissions on Windows before creating a missing parent', function (): void {
+    if (DIRECTORY_SEPARATOR !== '\\') {
+        $this->markTestSkipped('Windows permission semantics are required.');
+    }
+    $path = $this->directory . '/must-not-create/data.bin';
+    expect(fn () => FileWriter::write($path, 'wrong', options: new FileWriteOptions(permissions: 0600, directoryPermissions: 0700)))
+        ->toThrow(InvalidArgumentException::class, 'Explicit POSIX file permissions are unsupported on this platform.');
+    expect(is_dir(dirname($path)))->toBeFalse();
+});
+
+it('rejects Windows namespace prefixes before resolving otherwise valid directory names', function (): void {
+    if (DIRECTORY_SEPARATOR !== '\\') {
+        $this->markTestSkipped('Windows path semantics are required.');
+    }
+    $ordinary = str_replace('/', '\\', $this->directory . '/must-not-create/data.bin');
+    foreach (['\\\\?\\' . $ordinary, '\\\\.\\' . $ordinary] as $path) {
+        expect(fn () => FileWriter::writeAtomic($path, 'wrong', new FileWriteOptions(directoryPermissions: 0700)))
+            ->toThrow(\Componenta\Stdlib\Exception\FileWriteException::class, 'Unsupported Windows file name or device path.');
+    }
+    expect(is_dir($this->directory . '/must-not-create'))->toBeFalse();
+});

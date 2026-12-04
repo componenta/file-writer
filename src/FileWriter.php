@@ -175,8 +175,9 @@ final class FileWriter
             // streams do not share ordinary file replacement semantics.
             if (str_starts_with($normalized, '//./') || str_starts_with($normalized, '//?/')
                 || preg_match('~\A[A-Za-z]:(?!/)~', $normalized) === 1
-                || str_contains($name, ':') || str_ends_with($name, '.') || str_ends_with($name, ' ')
-                || preg_match('~\A(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)(?:[1-9]|\xC2[\xB9\xB2\xB3]))(?:[ .]*\.|\z)~i', $name) === 1) {
+                || preg_match('~[<>:"|?*\x00-\x1f]~', $name) !== 0
+                || str_ends_with($name, '.') || str_ends_with($name, ' ')
+                || preg_match('~\A(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)(?:[1-9]|\xC2[\xB9\xB2\xB3]|[\xB9\xB2\xB3]))(?:[ .]*\.|\z)~i', $name) !== 0) {
                 throw new FileWriteException('Unsupported Windows file name or device path.');
             }
         }
