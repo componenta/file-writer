@@ -46,14 +46,18 @@ def create_workspace(base):
         shutil.copytree(ROOT / directory, work / directory)
     for name in ("composer.json", "phpunit.xml"):
         shutil.copy2(ROOT / name, work / name)
-    (work / "tmp").mkdir()
+    # Keep temporary fixtures outside the project root. The open_basedir
+    # contracts deliberately permit the repository but forbid a sibling
+    # of their fixture directory.
+    (work.parent / (work.name + "-tmp")).mkdir()
     return work
 
 
 def run_contracts(work):
     report = work / "junit.xml"
     report.unlink(missing_ok=True)
-    env = dict(ENV, TMPDIR=str(work / "tmp"), TMP=str(work / "tmp"), TEMP=str(work / "tmp"))
+    scratch = work.parent / (work.name + "-tmp")
+    env = dict(ENV, TMPDIR=str(scratch), TMP=str(scratch), TEMP=str(scratch))
     windows = os.name == "nt"
     options = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows
                else {"start_new_session": True})
