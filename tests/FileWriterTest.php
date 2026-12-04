@@ -714,10 +714,13 @@ it('accepts a caller-authorized POSIX basename starting with data colon when exp
 });
 
 
-it('rejects invalid Windows final names before creating requested parent directories', function (string $name): void {
+it('rejects invalid Windows final names before creating requested parent directories', function (string $encodedName): void {
     if (DIRECTORY_SEPARATOR !== '\\') {
         $this->markTestSkipped('Windows path semantics are required.');
     }
+    // JUnit XML must not contain raw legacy-code-page bytes or control characters.
+    $name = hex2bin($encodedName);
+    expect($name)->toBeString();
     $parent = $this->directory . '/must-not-create';
     $path = $parent . '/' . $name;
     $consumed = false;
@@ -729,11 +732,11 @@ it('rejects invalid Windows final names before creating requested parent directo
         ->toThrow(\Componenta\Stdlib\Exception\FileWriteException::class, 'Unsupported Windows file name or device path.');
     expect($consumed)->toBeFalse();
     expect(is_dir($parent))->toBeFalse();
-})->with([
+})->with(array_map(bin2hex(...), [
     'colon:ads', 'bad<name', 'bad>name', 'bad"name', 'bad|name', 'bad?name', 'bad*name', "bad\x01name",
     'bad.', 'bad ', 'CON .txt', 'NUL', 'COM¹.txt', 'LPT².log', 'COM³', "COM\xB9.txt",
     "LPT\xB2.txt", "COM\xB3.txt",
-]);
+]));
 
 it('rejects malformed final components before filesystem creation', function (string $suffix): void {
     $parent = $this->directory . '/must-not-create';

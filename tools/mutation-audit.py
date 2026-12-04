@@ -93,8 +93,8 @@ def run_contracts(work):
         return "timeout", 0, 0, diagnostic
     try:
         cases = list(ET.parse(report).iter("testcase"))
-    except (OSError, ET.ParseError):
-        return "execution-error", 0, 0, diagnostic
+    except (OSError, ET.ParseError) as error:
+        return "execution-error", 0, 0, f"JUnit report could not be read: {error}\n{diagnostic}"
     if not cases:
         return "execution-error", 0, 0, diagnostic
     failures = sum(any(c.find(tag) is not None for tag in ("failure", "error")) for c in cases)
