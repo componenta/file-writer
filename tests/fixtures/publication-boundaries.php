@@ -40,7 +40,13 @@ namespace Componenta\Stdlib {
         if (!\fflush($handle)) {
             throw new \LogicException('Cannot flush sync fixture.');
         }
-        $GLOBALS['syncedBytes'][] = file_get_contents($GLOBALS['openedPath']);
+        // Inspect the same descriptor rather than opening a second handle
+        // through a mandatory Windows lock during append rollback.
+        $stat = \fstat($handle);
+        $GLOBALS['syncedSizes'][] = $stat === false ? null : $stat['size'];
+        if ($GLOBALS['stage'] === 'sync-atomic') {
+            $GLOBALS['destinationBeforeSync'][] = file_get_contents($GLOBALS['destination']);
+        }
         return \fsync($handle);
     }
 
@@ -79,7 +85,9 @@ namespace {
     $stage = $GLOBALS['stage'] = $argv[2];
     $GLOBALS['openedPath'] = '';
     $GLOBALS['statCalls'] = $GLOBALS['lockCalls'] = $GLOBALS['syncCalls'] = 0;
-    $GLOBALS['syncedBytes'] = [];
+    $GLOBALS['syncedSizes'] = [];
+    $GLOBALS['destinationBeforeSync'] = [];
+    $GLOBALS['destination'] = $path;
     file_put_contents($path, 'original');
     $consumed = false;
     $cause = new DomainException('producer');
@@ -113,11 +121,11 @@ namespace {
 
     if ($stage === 'sync-atomic') {
         checkBoundary($failure === null && $consumed, 'Atomic sync failed.');
-        checkBoundary($GLOBALS['syncCalls'] === 1 && $GLOBALS['syncedBytes'] === ['payload'], 'Complete temp file was not synced before publication.');
+        checkBoundary($GLOBALS['syncCalls'] === 1 && $GLOBALS['syncedSizes'] === [7] && $GLOBALS['destinationBeforeSync'] === ['original'], 'Complete temp file was not synced before publication.');
         checkBoundary(file_get_contents($path) === 'payload', 'Wrong published data.');
     } elseif ($stage === 'sync-rollback') {
         checkBoundary($failure === $cause && $consumed, 'Rollback did not preserve producer fault.');
-        checkBoundary($GLOBALS['syncCalls'] === 1 && $GLOBALS['syncedBytes'] === ['original'], 'Rollback was not synced after restoring length.');
+        checkBoundary($GLOBALS['syncCalls'] === 1 && $GLOBALS['syncedSizes'] === [8], 'Rollback was not synced after restoring length.');
         checkBoundary(file_get_contents($path) === 'original', 'Rollback changed original bytes.');
     } else {
         checkBoundary($failure instanceof FileWriteExceptionInterface, 'Expected observed namespace replacement to fail.');
