@@ -659,6 +659,17 @@ final class FileWriter
             return null;
         }
         self::assertRegular($stat);
+        if ($stat['ino'] === 0) {
+            // Missing identity is not evidence that the file is absent.
+            // Reinspect once, without ever treating an unidentifiable existing
+            // name as an opportunity for exclusive creation.
+            clearstatcache(true, $path);
+            $stat = self::native(static fn () => lstat($path), 'Unable to inspect file identity.');
+            if ($stat === false || $stat['ino'] === 0) {
+                throw new FileWriteException('Cannot establish named file identity.');
+            }
+            self::assertRegular($stat);
+        }
         return $stat;
     }
 
@@ -673,6 +684,15 @@ final class FileWriter
             throw new FileWriteException('Unable to inspect opened file.');
         }
         self::assertRegular($stat);
+        if ($stat['ino'] === 0) {
+            // Native metadata may transiently omit the file identifier.
+            // Retry the same descriptor, never replace it with named metadata.
+            $stat = self::native(static fn () => fstat($handle), 'Unable to inspect opened file.');
+            if ($stat === false || $stat['ino'] === 0) {
+                throw new FileWriteException('Cannot establish opened file identity.');
+            }
+            self::assertRegular($stat);
+        }
         return $stat;
     }
 
