@@ -66,5 +66,5 @@ jobs:
             --user "$(id -u):$(id -g)" \
             -v "$PWD:/app:ro" -v "$fixtures:/fixtures" -w /app \
             "php:${{ matrix.php }}-cli-bookworm" \
-            sh -ec 'php -d memory_limit=32M integration/native-32bit.php /fixtures; php integration/candidate-io.php'
+            sh -ec 'php -d memory_limit=32M integration/native-32bit.php /fixtures; php integration/candidate-io.php; php integration/independent-model.php'
           python3 integration/sparse-fixtures.py verify "$fixtures"
