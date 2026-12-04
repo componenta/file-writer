@@ -162,6 +162,7 @@ final class FileWriter
     {
         if ($path === '' || str_contains($path, "\0")
             || preg_match('~\A[a-z0-9+.-]+://~i', $path) === 1
+            || strncasecmp($path, 'data:', 5) === 0
             || in_array(basename($path), ['', '.', '..'], true)
             || str_ends_with($path, '/')
             || (DIRECTORY_SEPARATOR === '\\' && str_ends_with($path, '\\'))) {

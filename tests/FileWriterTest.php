@@ -682,3 +682,33 @@ it('invalidates transient metadata cached by a producer after append rollback', 
     expect(filesize($path))->toBe(8);
     expect(file_get_contents($path))->toBe('original');
 });
+
+
+it('rejects native data URIs without a scheme delimiter before consuming data or creating directories', function (string $operation, string $path): void {
+    $previous = getcwd();
+    expect($previous)->toBeString();
+    expect(chdir($this->directory))->toBeTrue();
+    $consumed = false;
+    $producer = (static function () use (&$consumed): Generator {
+        $consumed = true;
+        yield 'wrong';
+    })();
+    try {
+        expect(fn () => FileWriter::$operation($path, $producer, options: new FileWriteOptions(directoryPermissions: 0700)))
+            ->toThrow(\Componenta\Stdlib\Exception\FileWriteException::class, 'Expected a local regular file path.');
+        expect($consumed)->toBeFalse();
+        expect(iterator_count(new FilesystemIterator('.', FilesystemIterator::SKIP_DOTS)))->toBe(0);
+    } finally {
+        chdir($previous);
+    }
+})->with(['write', 'append', 'appendWithRollback', 'create', 'writeAtomic', 'replaceAtomic'])
+  ->with(['data:,payload', 'DATA:text/plain,payload', 'data:text/plain;base64,YQ==']);
+
+it('accepts a caller-authorized POSIX basename starting with data colon when explicitly addressed as a file', function (): void {
+    if (DIRECTORY_SEPARATOR !== '/') {
+        $this->markTestSkipped('POSIX basename semantics are required.');
+    }
+    $path = $this->directory . '/data:,ordinary-file';
+    FileWriter::create($path, 'ordinary');
+    expect(file_get_contents($path))->toBe('ordinary');
+});
