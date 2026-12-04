@@ -51,6 +51,7 @@ jobs:
           php integration/coinstall.php
           php integration/parity.php
           php integration/candidate-io.php
+          php integration/independent-model.php
       - name: Verify streaming writes with a bounded PHP memory limit
         run: php -d memory_limit=16M integration/streaming.php
       - name: Verify native 32-bit PHP and sparse files beyond signed and unsigned 32-bit boundaries
