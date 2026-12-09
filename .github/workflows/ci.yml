@@ -15,8 +15,6 @@ jobs:
           php-version: ${{ matrix.php }}
           coverage: ${{ runner.os == 'Linux' && matrix.php == '8.5' && 'xdebug' || 'none' }}
       - run: composer validate --strict
-      - run: composer config repositories.resource-writer vcs https://github.com/componenta/resource-stream-writer
-      - run: composer require 'componenta/resource-stream-writer:dev-audit/verified-2026-12-01' --no-update --no-interaction
       - run: composer install --no-interaction --prefer-dist
       - run: composer check
       - name: Measure parent and child line coverage
@@ -35,18 +33,10 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.php == '8.5'
         run: php vendor/bin/phpbench run --revs=1 --iterations=1 --report=aggregate
       - name: Verify shared namespace and reader/writer interoperability
+        shell: bash
         run: |
-          composer config repositories.resource-reader vcs https://github.com/componenta/resource-stream-reader
-          composer config repositories.file-reader vcs https://github.com/componenta/file-reader
-          composer config repositories.stream-reader vcs https://github.com/componenta/stream-reader
-          composer config repositories.stream-writer vcs https://github.com/componenta/stream-writer
-          composer config repositories.stream-iterator vcs https://github.com/componenta/stream-iterator
-          composer config repositories.hasher vcs https://github.com/componenta/hasher
-          composer config repositories.file-hasher vcs https://github.com/componenta/file-hasher
-          composer config repositories.file-lock vcs https://github.com/componenta/file-lock
-          composer config repositories.clock vcs https://github.com/componenta/clock
-          # Audit candidates: alias the native reader to its consumer-compatible version.
-          composer require --dev 'componenta/resource-stream-reader:dev-audit/verified-2026-12-02 as 1.0.x-dev' 'componenta/file-reader:dev-audit/verified-2026-12-02' 'componenta/stream-reader:dev-audit/verified-2026-12-01' 'componenta/stream-writer:dev-audit/verified-2026-12-01' 'componenta/stream-iterator:dev-audit/verified-2026-12-02' 'componenta/hasher:dev-audit/workspace-backup-2026-12-02' 'componenta/file-hasher:dev-audit/workspace-backup-2026-12-02' 'componenta/file-lock:dev-audit/verified-2026-12-04' 'guzzlehttp/psr7:~3.6' --no-interaction
+          composer require --dev --no-update --no-interaction 'componenta/resource-stream-reader:~1.0' 'componenta/file-reader:~1.0' 'componenta/stream-reader:~1.0' 'componenta/stream-writer:~1.0' 'componenta/stream-iterator:~1.0' 'componenta/hasher:~1.0' 'componenta/file-hasher:~1.0' 'componenta/file-lock:~1.0' 'guzzlehttp/psr7:~3.6'
+          composer update --with-all-dependencies --no-interaction --prefer-dist
           composer dump-autoload --optimize --strict-ambiguous
           php integration/coinstall.php
           php integration/parity.php

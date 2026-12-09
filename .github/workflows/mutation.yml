@@ -13,8 +13,6 @@ jobs:
           php-version: '8.5'
           tools: composer:v2
           coverage: xdebug
-      - run: composer config repositories.resource-writer vcs https://github.com/componenta/resource-stream-writer
-      - run: composer require 'componenta/resource-stream-writer:dev-audit/verified-2026-12-01#8f14fc68e1b2a69daf9f4f69fd2c399996ea6282' --no-update --no-interaction
       # Install the mutation generator only in this isolated job. Its development
       # dependencies must not alter normal co-installation/classmap checks.
       - run: composer config allow-plugins.infection/extension-installer true
