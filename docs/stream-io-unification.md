@@ -163,4 +163,46 @@ Both adapters retain their original exception semantics and the native open-reso
 
 The initial native partial-dispatch run passed runtime tests but PHPStan rejected the overly broad return type of the native opt-out hook. The corrected native revision `4fe61212db9a9eb71418929896a42f46522d6c79` narrows it to false, without runtime changes. The initial [PSR run](https://github.com/componenta/stream-writer/actions/runs/48886067140) passed all four jobs, including 19 tests / 49 assertions, PHPStan MAX, 93.7% coverage and 13/13 local mutations. Refresh both exact fixture pins, including the PSR pin-only revision `507c4e4c36e104e70c097870b11b950ec257bae9`. New integration and physical mutation runs must verify the corrected graph. No release authorized.
 
-The [initial lazy-dispatch integration](https://github.com/componenta/file-writer/actions/runs/48886159822) passed all four jobs. OPcache-on paired short-write regression improved from +26.5%/+23.9% to +14.6%/+10.1% (PHP 8.4/8.5); PSR chunk latency increased from +1.7%/-0.3% to +8.2%/+7.5%. The native concrete false opt-out caused a legitimate static-analysis failure in the shared trait specialization. The next revision uses one nullable bound continuation contract without an impossible branch, retains native resource checks, and binds only after partial progress. The exact native source is `f7a7125e044279354233b2993b59d231f7be17b3` and the matching PSR pin is `3180fefa5ff05a8ae0c45f68b7dcee6f6f0aacde`. The [known-length physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48883475132) passed Linux/Windows replay with 466/506 (92.09% strict), still including the invalid mutant in the denominator. This score belongs to the prior graph. The corrected graph is pending acceptance; no publication is authorized.
+The [initial lazy-dispatch integration](https://github.com/componenta/file-writer/actions/runs/48886159822) passed all four jobs. OPcache-on paired short-write regression improved from +26.5%/+23.9% to +14.6%/+10.1% (PHP 8.4/8.5); PSR chunk latency increased from +1.7%/-0.3% to +8.2%/+7.5%. The native concrete false opt-out caused a legitimate static-analysis failure in the shared trait specialization. The next revision uses one bound continuation contract returning Closure, with a nullable local continuation slot until the first positive short write. The native continuation retains its open-resource checks; binding remains deferred until partial progress. The exact native source is `f7a7125e044279354233b2993b59d231f7be17b3` and the matching PSR pin is `3180fefa5ff05a8ae0c45f68b7dcee6f6f0aacde`. The [known-length physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48883475132) passed Linux/Windows replay with 466/506 (92.09% strict), still including the invalid mutant in the denominator. This score belongs to the prior graph. The corrected graph is pending acceptance; no publication is authorized.
+
+## Verified corrected lazy-dispatch graph
+
+The [exact integrated CI](https://github.com/componenta/file-writer/actions/runs/48887015256) for FileWriter source `5f99e19e3ff76752f94a3bad03b5e593ad8bde0f` completed all four PHP/OS jobs. The exact native writer `f7a7125e044279354233b2993b59d231f7be17b3`, PSR writer `3180fefa5ff05a8ae0c45f68b7dcee6f6f0aacde`, native reader `802c3a2bc9283761cd9bd12afeb99cb74c8b372c`, PSR reader `655ca2de066abcf636b98f46f74ea8acd708dc2b` and FileReader `e83e85440a208db9f8951fafe7fb5186fb916ed4` each have successful package CI. Linux logs confirm 198 FileWriter tests / 911 assertions (21 existing platform-dependent skips), 760 independent model steps and 59,743 exact checks per native width, bounded memory and actual i386 sparse-file contracts.
+
+Both Linux jobs emitted all 22 scenarios in each OPcache mode, with five baseline and five candidate samples for every result (88 comparison records total). PHP 8.4.28 and 8.5.13 OPcache-on median latency deltas against the original exact sources:
+
+| Scenario | PHP 8.4 | PHP 8.5 |
+| --- | ---: | ---: |
+| native-prefix-64-auto | +4.7% | +3.6% |
+| psr-prefix-64-auto | +9.7% | +11.8% |
+| native-prefix-64-consume | +2.5% | +3.6% |
+| psr-prefix-64-consume | +6.6% | +8.0% |
+| native-read-128k | +5.8% | +1.2% |
+| psr-read-128k | +6.8% | +2.7% |
+| native-chunks-4k | +5.1% | +1.4% |
+| psr-chunks-4k | +4.7% | +6.2% |
+| native-lines | +0.2% | -0.03% |
+| psr-lines | -0.06% | +1.2% |
+| native-tail-64 | +3.2% | +5.8% |
+| psr-tail-64 | +8.4% | +10.2% |
+| file-prefix-64 | +2.0% | +0.4% |
+| file-tail-64 | +0.3% | +1.7% |
+| native-write-64 | +1.5% | -0.03% |
+| psr-write-64 | +5.6% | +7.9% |
+| native-write-128k | -2.0% | +0.4% |
+| psr-write-128k | +3.3% | +1.5% |
+| native-write-chunks | +4.7% | +7.2% |
+| psr-write-chunks | +10.1% | +4.8% |
+| psr-short-write-4k | +9.7% | +15.0% |
+| file-write-64 | -0.5% | +0.2% |
+
+Relative to the known-length graph, the short-write penalty is smaller on both PHP versions, but the normal PSR chunk sequence penalty is larger. Do not equate different runners' absolute times. File-write timings have broad sample spreads; do not claim a meaningful speedup from them. The corrected graph's [physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48887015214) was still in progress at verification; the previous 466/506 score is not evidence for this graph. Correctness CI passed; performance acceptance remains open.
+
+### Next reader optimization candidate (isolated experiment only)
+
+The shared cursor lifecycle currently accepts a Closure returning a Generator. For simple prefix, chunk and line reads the underlying generator already delays transport access until iteration. Investigate passing the unstarted generator directly into the single shared lifecycle, retaining validation timing, lazy positioning, exception priority, generator abandonment and restoration. Range, tail and adaptive-prefix operations would require equivalent lazy producer helpers; never execute positioning or transport calls before the lifecycle establishes its scope.
+
+A local synthetic PHP 8.4.24 lifecycle comparison (not the installed packages) compared Closure and Generator parameter variants with identical cursor and block logic. All 2,160 modeled combinations of mode, length, chunk size, readability, seekability, read/restore failure and iteration/abandonment matched in observed bytes, exception messages/primary cause, trace and final cursor. Two OPcache-on trials (nine alternating rounds, 40,000 short prefix calls per variant per round) reduced median modeled latency by 14.6% and 16.3% in Auto, 19.9% and 19.4% in Consume. OPcache-off: 16.7% and 22.1%, respectively. This is diagnostic evidence, not a package speed claim. The actual reader source has not changed. Before applying the candidate, verify actual native/PSR contracts (including restoration and consumer exceptions), static analysis, all integrated dependencies, paired original-source benchmarks and mutation coverage on supported PHP versions.
+
+Benchmark review: the existing worker checks both saved input cursors for non-consuming scenarios; its consume cases verify output but skip both cursor assertions. The independent model remains in place. Strengthen the benchmark's untimed assertions to check exact consumed cursor and unchanged other input cursor before using those cases as standalone correctness evidence. No test expectations or gates have been weakened. No release or main merge authorized.
+
