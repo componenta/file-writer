@@ -104,3 +104,32 @@ These are separate paired runs; do not compare absolute times across runners. Th
 - file-reader: [`e83e85440a208db9f8951fafe7fb5186fb916ed4`](https://github.com/componenta/file-reader/commit/e83e85440a208db9f8951fafe7fb5186fb916ed4)
 
 No new test expectations, gates, or releases. The new candidate must pass the same correctness and performance checks.
+
+## Verified block improvement and known-length writer follow-up
+
+The [block-composed graph](https://github.com/componenta/file-writer/actions/runs/48881277851) passed all four PHP/OS jobs, including native i386 and the independent model (760 operation steps / 59,743 exact checks per runtime). Paired latency changes against the original sources, with OPcache enabled:
+
+| Scenario | PHP 8.4 | PHP 8.5 |
+| --- | ---: | ---: |
+| native-prefix-64-auto | +1.7% | +3.0% |
+| psr-prefix-64-auto | +9.9% | +8.7% |
+| native-read-128k | +0.5% | -0.9% |
+| psr-read-128k | +2.0% | +2.0% |
+| native-chunks-4k | +0.7% | 0.0% |
+| psr-chunks-4k | +4.8% | +7.1% |
+| native-lines | -0.6% | -1.0% |
+| psr-lines | -2.1% | -2.4% |
+| native-write-chunks | +12.1% | +16.6% |
+| psr-write-chunks | +21.9% | +18.5% |
+| psr-short-write-4k | +19.1% | +17.8% |
+
+The [physical mutation audit with the trait-composed writers](https://github.com/componenta/file-writer/actions/runs/48878747753) passed its cross-platform gate: 445 Linux kills plus 21 Windows kills, 466/506 (92.09% strict, including one invalid mutant in the denominator). This is evidence for the previous writer pin; do not transfer the score to a changed writer implementation without rerunning.
+
+The [reader fixture correction](https://github.com/componenta/stream-reader/actions/runs/48881548008) passed all four jobs and eliminated all 31 mutation-preflight notices, retaining 157 tests / 2,284 assertions, 96.2% coverage and 148/148 detected local mutations. Re-pin PSR reader to the test-only revision `655ca2de066abcf636b98f46f74ea8acd708dc2b` (production source unchanged).
+
+The next writer slice reuses the already measured chunk length, offers the original string for a complete first request and aliases the shared loop directly in the PSR adapter. The isolated PHP 8.4.24 loop comparison produced 336 matching request sequences, bytes and error outcomes, with a synthetic benchmark indicating lower sequence overhead; these are not package-level benchmark results. Native warning handling, progress validation and caller ownership remain intact. New exact writer pins:
+
+- resource-stream-writer: [`8b21f678d0b36db5188fe48a0489972b254e2a9d`](https://github.com/componenta/resource-stream-writer/commit/8b21f678d0b36db5188fe48a0489972b254e2a9d)
+- stream-writer: [`2012a72dee079265aae8ccf64f58b48a39497ed2`](https://github.com/componenta/stream-writer/commit/2012a72dee079265aae8ccf64f58b48a39497ed2)
+
+All exact-source checks, public contract tests, paired original-source benchmarks, and physical mutation thresholds are retained. The final candidate requires verified CI and performance evidence. FileWriter production code and release versions remain unchanged.
