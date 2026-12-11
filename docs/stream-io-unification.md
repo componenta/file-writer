@@ -77,3 +77,30 @@ These are separate paired runs, not an absolute-time comparison between machines
 - file-reader: [`64fc9c5ee5f81daedf85302ca1a77e0929b93431`](https://github.com/componenta/file-reader/commit/64fc9c5ee5f81daedf85302ca1a77e0929b93431)
 
 Both writers and FileWriter production code remain unchanged from the prior verified graph. The original paired benchmark and integration gates are retained. The next graph has not yet been accepted; no publication is authorized.
+
+## Verified cursor improvement and block composition
+
+The [cursor-optimized graph](https://github.com/componenta/file-writer/actions/runs/48878747768) passed all four PHP/OS jobs, including actual i386 and the independent model (760 steps, 59,743 checks per runtime). Paired latency changes against the exact original sources, with OPcache enabled:
+
+| Scenario | PHP 8.4 | PHP 8.5 |
+| --- | ---: | ---: |
+| native-prefix-64-auto | +12.1% | +12.3% |
+| psr-prefix-64-auto | +33.1% | +32.1% |
+| native-prefix-64-consume | +12.0% | +12.2% |
+| psr-prefix-64-consume | +29.7% | +28.1% |
+| native-read-128k | +4.4% | +2.8% |
+| psr-read-128k | +9.6% | +8.3% |
+| native-chunks-4k | +5.1% | +8.4% |
+| psr-chunks-4k | +14.5% | +19.7% |
+| native-lines | +0.6% | -0.3% |
+| psr-lines | +1.1% | -1.0% |
+| native-tail-64 | +8.3% | +9.7% |
+| psr-tail-64 | +27.0% | +24.8% |
+
+These are separate paired runs; do not compare absolute times across runners. The remaining small-read overhead is the target of the next controlled slice. Native and PSR adapters now compose the same bounded block iterator, with one PSR binding shared by the reader and narrow extent probe. Line splitting, cursor semantics, public APIs and the writer graph remain unchanged. Current source pins:
+
+- resource-stream-reader: [`802c3a2bc9283761cd9bd12afeb99cb74c8b372c`](https://github.com/componenta/resource-stream-reader/commit/802c3a2bc9283761cd9bd12afeb99cb74c8b372c)
+- stream-reader: [`c5997a2918f6e74da9b77141b66dd1fa9de560d4`](https://github.com/componenta/stream-reader/commit/c5997a2918f6e74da9b77141b66dd1fa9de560d4)
+- file-reader: [`e83e85440a208db9f8951fafe7fb5186fb916ed4`](https://github.com/componenta/file-reader/commit/e83e85440a208db9f8951fafe7fb5186fb916ed4)
+
+No new test expectations, gates, or releases. The new candidate must pass the same correctness and performance checks.

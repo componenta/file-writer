@@ -16,8 +16,8 @@ configure() {
 
 configure resource-stream-writer 93e0abab836821ab4930e5a4adfd42ceb79f28dd 1.1.0
 if [[ "$mode" == all ]]; then
-    configure resource-stream-reader 06a6a21cd1bf9132a578f91fb56eae085bfd034d 2.0.0
-    configure stream-reader 0e0319e7b493f87def5fbbb811e04fd897b8f519 1.2.0
+    configure resource-stream-reader 802c3a2bc9283761cd9bd12afeb99cb74c8b372c 2.0.0
+    configure stream-reader c5997a2918f6e74da9b77141b66dd1fa9de560d4 1.2.0
     configure stream-writer 8701333e54d509a129b7cdf77a637c828186d9d9 1.1.0
-    configure file-reader 64fc9c5ee5f81daedf85302ca1a77e0929b93431 1.1.0
+    configure file-reader e83e85440a208db9f8951fafe7fb5186fb916ed4 1.1.0
 fi
