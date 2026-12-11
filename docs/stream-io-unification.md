@@ -33,3 +33,23 @@ Both writers retain their previous verified pins. The native reader's old public
 The first canonical-mode [integration run](https://github.com/componenta/file-writer/actions/runs/48874892695) passed FileWriter's existing local tests and namespace/parity checks but failed to parse independent-model.php because the enum import appeared twice, separated by other imports. Remove the duplicate import; expected values and operation checks are unchanged. The [PSR reader](https://github.com/componenta/stream-reader/actions/runs/48874636875) and [FileReader](https://github.com/componenta/file-reader/actions/runs/48874794086) candidate suites passed. Corrected native reader [CI](https://github.com/componenta/resource-stream-reader/actions/runs/48875166160) on Linux PHP 8.5: 46 tests / 172 assertions, PHPStan MAX, 93.4% line coverage, 280/289 mutations detected (96.89%). Re-pin all three reader candidates to the same corrected graph; no production FileWriter changes.
 
 Paired benchmarks compare exact original checkouts with exact current candidate checkouts on the same runner, using the same installed PSR dependency and unchanged FileWriter source. A separate process for each variant uses a strict source loader and verifies class file origins, including enum ownership. Five alternating rounds run with each OPcache mode (JIT and Xdebug disabled); the 22 scenarios cover small and large reads/writes, cursor mode, lines, chunks, tails, file adapters and partial writes. Results report medians and raw sample values; each worker checks data, cursor and write outcomes outside the timed interval. No performance claim until actual paired results. Existing integration and mutation gates are retained. The physical mutation audit is still pending. No versions published.
+
+## First complete paired results and writer optimization
+
+The [complete canonical graph run](https://github.com/componenta/file-writer/actions/runs/48875968089) passed all four PHP/OS jobs, including the independent model (760 steps and 59,743 exact checks per native width), bounded-memory I/O and actual i386 sparse-file contracts. Performance acceptance failed: the first shared callback implementation added substantial overhead. Median latency change with OPcache enabled (positive means slower):
+
+| Scenario | PHP 8.4 | PHP 8.5 |
+| --- | ---: | ---: |
+| native-prefix-64-auto | +40.5% | +51.2% |
+| psr-prefix-64-auto | +73.1% | +88.8% |
+| native-read-128k | +14.6% | +14.2% |
+| psr-read-128k | +17.4% | +15.6% |
+| native-write-64 | +20.3% | +23.8% |
+| psr-write-64 | +66.6% | +75.3% |
+| native-write-chunks | +53.7% | +64.8% |
+| psr-write-chunks | +101.6% | +121.4% |
+| file-write-64 | +2.8% | +0.8% |
+
+The earlier [physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48873372002) has now passed its Windows replay: 445 Linux kills plus 21 Windows kills, 466/506 (92.09% strict, including one invalid mutant in the denominator). This is evidence for the earlier writer dependency pin, not the new optimized graph.
+
+Re-pin the shared writer trait [native 93e0aba](https://github.com/componenta/resource-stream-writer/commit/93e0abab836821ab4930e5a4adfd42ceb79f28dd) and [PSR 8701333](https://github.com/componenta/stream-writer/commit/8701333e54d509a129b7cdf77a637c828186d9d9). The [native CI](https://github.com/componenta/resource-stream-writer/actions/runs/48877438724) passed all four jobs: 20 tests / 61 assertions, 95.5% coverage and 94/96 detected mutations. The [PSR CI](https://github.com/componenta/stream-writer/actions/runs/48877511984) Linux PHP 8.5 job passed 19 tests / 49 assertions, 93.3% coverage and 11/11 detected local mutations. Shared algorithm coverage and mutation results are measured in the owner package. The native/PSR write loops now use one generic trait, eliminating callback allocations. No FileWriter implementation, test assertions, release versions or thresholds changed. Re-run the same paired original-source benchmark and full candidate integration before accepting the optimization. Reader overhead remains open.
