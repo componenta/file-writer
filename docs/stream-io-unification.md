@@ -133,3 +133,30 @@ The next writer slice reuses the already measured chunk length, offers the origi
 - stream-writer: [`2012a72dee079265aae8ccf64f58b48a39497ed2`](https://github.com/componenta/stream-writer/commit/2012a72dee079265aae8ccf64f58b48a39497ed2)
 
 All exact-source checks, public contract tests, paired original-source benchmarks, and physical mutation thresholds are retained. The final candidate requires verified CI and performance evidence. FileWriter production code and release versions remain unchanged.
+
+## Verified known-length improvement and lazy partial-write candidate
+
+The [known-length graph](https://github.com/componenta/file-writer/actions/runs/48883474953) passed all four PHP/OS jobs, including native i386 and independent model verification (760 steps, 59,743 exact checks per runtime). Paired OPcache-on latency changes against the original sources:
+
+| Scenario | PHP 8.4 | PHP 8.5 |
+| --- | ---: | ---: |
+| native-prefix-64-auto | +3.4% | +5.2% |
+| psr-prefix-64-auto | +10.5% | +11.6% |
+| native-read-128k | +1.3% | -0.2% |
+| psr-read-128k | +3.2% | +3.0% |
+| native-write-64 | +0.3% | -0.1% |
+| psr-write-64 | +2.0% | +2.1% |
+| native-write-128k | +0.7% | 0.0% |
+| psr-write-128k | +0.5% | +1.3% |
+| native-write-chunks | +4.4% | +2.7% |
+| psr-write-chunks | +1.7% | -0.3% |
+| psr-short-write-4k | +26.5% | +23.9% |
+
+Ordinary writes and chunk sequences are close to the original baseline. The repeated short-write workload regressed compared with the earlier trait-composed candidate. Separate CI runs have distinct paired baselines; compare relative changes, not cross-run absolute times. A local PHP 8.4.24 experiment verified 672 equivalent length/direct-mode/progress/failure combinations and measured a lazy first-class transport callable in a memory-backed synthetic transport: partial-31 -15.1%, partial-1024 -14.4% relative to the known-length loop. Full-write results were mixed (64 bytes +4.5%, 4 KiB -0.1%, 128 KiB approximately unchanged). The exact new shared loop includes native opt-out and transport exception mapping, so these isolated results cannot substitute for package-level verification.
+
+New exact writer pins:
+
+- resource-stream-writer: [`f74291c52fa6b80938aafcc64f80864324be0383`](https://github.com/componenta/resource-stream-writer/commit/f74291c52fa6b80938aafcc64f80864324be0383)
+- stream-writer: [`28f8754f258a45f549e36e96cc7c616ea2a0b26a`](https://github.com/componenta/stream-writer/commit/28f8754f258a45f549e36e96cc7c616ea2a0b26a)
+
+Both adapters retain their original exception semantics and the native open-resource and warning checks. The shared loop binds a direct callable only on positive short progress; no duplicate implementation or new public API. The reader graph is unchanged. FileWriter production code, existing tests and gates remain unchanged. No release authorized. Exact integrated benchmarks and physical mutation results pending.
