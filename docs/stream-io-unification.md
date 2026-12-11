@@ -53,3 +53,27 @@ The [complete canonical graph run](https://github.com/componenta/file-writer/act
 The earlier [physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48873372002) has now passed its Windows replay: 445 Linux kills plus 21 Windows kills, 466/506 (92.09% strict, including one invalid mutant in the denominator). This is evidence for the earlier writer dependency pin, not the new optimized graph.
 
 Re-pin the shared writer trait [native 93e0aba](https://github.com/componenta/resource-stream-writer/commit/93e0abab836821ab4930e5a4adfd42ceb79f28dd) and [PSR 8701333](https://github.com/componenta/stream-writer/commit/8701333e54d509a129b7cdf77a637c828186d9d9). The [native CI](https://github.com/componenta/resource-stream-writer/actions/runs/48877438724) passed all four jobs: 20 tests / 61 assertions, 95.5% coverage and 94/96 detected mutations. The [PSR CI](https://github.com/componenta/stream-writer/actions/runs/48877511984) Linux PHP 8.5 job passed 19 tests / 49 assertions, 93.3% coverage and 11/11 detected local mutations. Shared algorithm coverage and mutation results are measured in the owner package. The native/PSR write loops now use one generic trait, eliminating callback allocations. No FileWriter implementation, test assertions, release versions or thresholds changed. Re-run the same paired original-source benchmark and full candidate integration before accepting the optimization. Reader overhead remains open.
+
+## Verified writer improvement and isolated cursor optimization
+
+The [writer-optimized graph](https://github.com/componenta/file-writer/actions/runs/48877770892) passed all four PHP/OS jobs, including actual i386 and the independent model (760 steps, 59,743 checks per runtime). Paired latency changes against the exact original sources, with OPcache enabled:
+
+| Scenario | PHP 8.4 | PHP 8.5 |
+| --- | ---: | ---: |
+| native-write-64 | +5.4% | +2.3% |
+| psr-write-64 | +9.6% | +17.2% |
+| native-write-128k | +2.3% | +0.6% |
+| psr-write-128k | +1.1% | +2.1% |
+| native-write-chunks | +20.2% | +11.4% |
+| psr-write-chunks | +21.8% | +22.8% |
+| psr-short-write-4k | +20.2% | +18.8% |
+| native-prefix-64-auto | +40.2% | +41.8% |
+| psr-prefix-64-auto | +75.4% | +74.0% |
+
+These are separate paired runs, not an absolute-time comparison between machines. Trait composition substantially reduces writer overhead, although chunk and partial-write overhead remains. The next controlled slice composes the cursor lifecycle in a shared generic trait, eliminating per-operation capability/seek/restore callback allocations. The block, line and narrow extent algorithms remain unchanged. Current source pins:
+
+- resource-stream-reader: [`06a6a21cd1bf9132a578f91fb56eae085bfd034d`](https://github.com/componenta/resource-stream-reader/commit/06a6a21cd1bf9132a578f91fb56eae085bfd034d)
+- stream-reader: [`0e0319e7b493f87def5fbbb811e04fd897b8f519`](https://github.com/componenta/stream-reader/commit/0e0319e7b493f87def5fbbb811e04fd897b8f519)
+- file-reader: [`64fc9c5ee5f81daedf85302ca1a77e0929b93431`](https://github.com/componenta/file-reader/commit/64fc9c5ee5f81daedf85302ca1a77e0929b93431)
+
+Both writers and FileWriter production code remain unchanged from the prior verified graph. The original paired benchmark and integration gates are retained. The next graph has not yet been accepted; no publication is authorized.
