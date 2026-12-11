@@ -17,7 +17,6 @@ use Componenta\Stdlib\FileWriter;
 use Componenta\Stdlib\Hasher;
 use Componenta\Stdlib\LockMode;
 use Componenta\Stdlib\ResourceStreamReader;
-use Componenta\Stdlib\StreamReadMode;
 use Componenta\Stdlib\ResourceStreamWriter;
 use Componenta\Stdlib\StreamIterator;
 use Componenta\Stdlib\StreamReader;

@@ -1,0 +1,225 @@
+<?php
+
+declare(strict_types=1);
+
+use Componenta\Stdlib\FileReader;
+use Componenta\Stdlib\FileWriter;
+use Componenta\Stdlib\ResourceStreamReader;
+use Componenta\Stdlib\ResourceStreamWriter;
+use Componenta\Stdlib\StreamReader;
+use Componenta\Stdlib\StreamReadMode;
+use Componenta\Stdlib\StreamWriter;
+use GuzzleHttp\Psr7\FnStream;
+use GuzzleHttp\Psr7\Utils;
+
+function ensure(bool $condition, string $message): void
+{
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+}
+
+function worker(string $variant, string $opcache): array
+{
+    $root = dirname(__DIR__);
+    require $root . '/vendor/autoload.php';
+    $prefix = 'Componenta\\Stdlib\\';
+    $packages = ['resource-stream-reader', 'resource-stream-writer', 'stream-reader', 'stream-writer', 'file-reader'];
+    $sourcePrefix = $variant === 'baseline' ? '.baseline-' : '.integration-';
+    $roots = array_map(static fn (string $package): string => $root . '/' . $sourcePrefix . $package . '/src', $packages);
+    $roots[] = $root . '/src'; // FileWriter production source is unchanged.
+    foreach ($roots as $path) {
+        ensure(is_dir($path), 'Missing exact source checkout: ' . $path);
+    }
+    spl_autoload_register(static function (string $class) use ($prefix, $roots): void {
+        if (!str_starts_with($class, $prefix)) {
+            return;
+        }
+        $relative = str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+        $matches = array_values(array_filter(array_map(static fn (string $dir): string => $dir . '/' . $relative, $roots), is_file(...)));
+        ensure(count($matches) === 1, 'Expected exactly one selected source for ' . $class);
+        require $matches[0];
+    }, prepend: true);
+
+    foreach ([
+        ResourceStreamReader::class => $roots[0] . '/ResourceStreamReader.php',
+        ResourceStreamWriter::class => $roots[1] . '/ResourceStreamWriter.php',
+        StreamReader::class => $roots[2] . '/StreamReader.php',
+        StreamWriter::class => $roots[3] . '/StreamWriter.php',
+        FileReader::class => $roots[4] . '/FileReader.php',
+        FileWriter::class => $roots[5] . '/FileWriter.php',
+        StreamReadMode::class => ($variant === 'baseline' ? $roots[2] : $roots[0]) . '/StreamReadMode.php',
+    ] as $class => $source) {
+        ensure((new ReflectionClass($class))->getFileName() === realpath($source), 'Wrong loaded source for ' . $class);
+    }
+    ensure(extension_loaded('Zend OPcache') && (string) ini_get('opcache.enable_cli') === $opcache, 'Wrong OPcache setting');
+    $nativeMode = $variant === 'baseline'
+        ? \Componenta\Stdlib\ResourceStreamReadMode::Consume : StreamReadMode::Consume;
+    $line = str_repeat("a\0b", 21) . "\n";
+    $payload = str_repeat($line, 2048);
+    $small = substr($payload, 0, 64);
+    $chunks = str_split($payload, 4096);
+    $native = fopen('php://memory', 'w+b');
+    $nativeOut = fopen('php://memory', 'w+b');
+    $psr = Utils::streamFor($payload);
+    $psrOut = Utils::streamFor(fopen('php://memory', 'w+b'));
+    $shortInner = Utils::streamFor(fopen('php://memory', 'w+b'));
+    $short = FnStream::decorate($shortInner, [
+        'write' => static fn (string $bytes): int => $shortInner->write(substr($bytes, 0, 31)),
+    ]);
+    $file = tempnam(sys_get_temp_dir(), 'io-bench-in-');
+    $out = tempnam(sys_get_temp_dir(), 'io-bench-out-');
+    ensure(is_resource($native) && is_resource($nativeOut) && is_string($file) && is_string($out), 'Cannot create local benchmark fixtures');
+    try {
+        ensure(fwrite($native, $payload) === strlen($payload), 'Cannot prepare native input');
+        ensure(file_put_contents($file, $payload) === strlen($payload), 'Cannot prepare file input');
+        fseek($native, 7);
+        $psr->seek(7);
+        $cases = [
+            'native-prefix-64-auto' => [static fn () => ResourceStreamReader::readPrefix($native, 64), $small, 20000],
+            'psr-prefix-64-auto' => [static fn () => StreamReader::readPrefix($psr, 64), $small, 20000],
+            'native-prefix-64-consume' => [static function () use ($native, $nativeMode): string {
+                rewind($native);
+                return ResourceStreamReader::readPrefix($native, 64, $nativeMode);
+            }, $small, 20000],
+            'psr-prefix-64-consume' => [static function () use ($psr): string {
+                $psr->rewind();
+                return StreamReader::readPrefix($psr, 64, StreamReadMode::Consume);
+            }, $small, 20000],
+            'native-read-128k' => [static fn () => ResourceStreamReader::read($native), $payload, 1500],
+            'psr-read-128k' => [static fn () => StreamReader::read($psr), $payload, 1500],
+            'native-chunks-4k' => [static fn () => iterator_to_array(ResourceStreamReader::readChunks($native, 4096, readAhead: true)), $chunks, 500],
+            'psr-chunks-4k' => [static fn () => iterator_to_array(StreamReader::readChunks($psr, 4096)), $chunks, 500],
+            'native-lines' => [static fn () => iterator_to_array(ResourceStreamReader::readLines($native)), array_fill(0, 2048, $line), 150],
+            'psr-lines' => [static fn () => iterator_to_array(StreamReader::readLines($psr)), array_fill(0, 2048, $line), 150],
+            'native-tail-64' => [static fn () => ResourceStreamReader::readTail($native, 64), substr($payload, -64), 10000],
+            'psr-tail-64' => [static fn () => StreamReader::readTail($psr, 64), substr($payload, -64), 10000],
+            'file-prefix-64' => [static fn () => FileReader::readPrefix($file, 64), $small, 4000],
+            'file-tail-64' => [static fn () => FileReader::readTail($file, 64), substr($payload, -64), 4000],
+            'native-write-64' => [static function () use ($nativeOut, $small): int {
+                rewind($nativeOut);
+                ResourceStreamWriter::write($nativeOut, $small);
+                return ftell($nativeOut);
+            }, 64, 20000],
+            'psr-write-64' => [static function () use ($psrOut, $small): int {
+                $psrOut->rewind();
+                StreamWriter::write($psrOut, $small);
+                return $psrOut->tell();
+            }, 64, 20000],
+            'native-write-128k' => [static function () use ($nativeOut, $payload): int {
+                rewind($nativeOut);
+                ResourceStreamWriter::write($nativeOut, $payload);
+                return ftell($nativeOut);
+            }, strlen($payload), 1500],
+            'psr-write-128k' => [static function () use ($psrOut, $payload): int {
+                $psrOut->rewind();
+                StreamWriter::write($psrOut, $payload);
+                return $psrOut->tell();
+            }, strlen($payload), 1500],
+            'native-write-chunks' => [static function () use ($nativeOut, $chunks, $payload): int {
+                rewind($nativeOut);
+                ResourceStreamWriter::writeChunks($nativeOut, $chunks, strlen($payload));
+                return ftell($nativeOut);
+            }, strlen($payload), 500],
+            'psr-write-chunks' => [static function () use ($psrOut, $chunks, $payload): int {
+                $psrOut->rewind();
+                StreamWriter::writeChunks($psrOut, $chunks, strlen($payload));
+                return $psrOut->tell();
+            }, strlen($payload), 500],
+            'psr-short-write-4k' => [static function () use ($shortInner, $short, $chunks): int {
+                $shortInner->rewind();
+                StreamWriter::write($short, $chunks[0]);
+                return $shortInner->tell();
+            }, 4096, 500],
+            'file-write-64' => [static function () use ($out, $small): int {
+                FileWriter::write($out, $small);
+                return 64;
+            }, 64, 1000],
+        ];
+
+        $times = [];
+        foreach ($cases as $name => [$operation, $expected, $iterations]) {
+            $nativeBefore = ftell($native);
+            $psrBefore = $psr->tell();
+            ensure($operation() === $expected, 'Incorrect preflight result: ' . $name);
+            for ($i = 0; $i < min(100, $iterations); ++$i) {
+                $operation();
+            }
+            $start = hrtime(true);
+            for ($i = 0; $i < $iterations; ++$i) {
+                $actual = $operation();
+            }
+            $times[$name] = (hrtime(true) - $start) / $iterations;
+            ensure($actual === $expected, 'Incorrect measured result: ' . $name);
+            if (!str_contains($name, 'consume')) {
+                ensure(ftell($native) === $nativeBefore && $psr->tell() === $psrBefore, 'Unexpected read cursor change: ' . $name);
+            }
+            if (str_starts_with($name, 'native-write')) {
+                rewind($nativeOut);
+                ensure(stream_get_contents($nativeOut) === ($name === 'native-write-64' ? $small : $payload), 'Wrong native output');
+            }
+            if (str_starts_with($name, 'psr-write')) {
+                $psrOut->rewind();
+                ensure($psrOut->getContents() === ($name === 'psr-write-64' ? $small : $payload), 'Wrong PSR output');
+            }
+            if ($name === 'psr-short-write-4k') {
+                $shortInner->rewind();
+                ensure($shortInner->getContents() === $chunks[0], 'Wrong partial-write output');
+            }
+            if ($name === 'file-write-64') {
+                ensure(file_get_contents($out) === $small, 'Wrong file output');
+            }
+        }
+        return $times;
+    } finally {
+        fclose($native);
+        fclose($nativeOut);
+        $psr->close();
+        $psrOut->close();
+        $shortInner->close();
+        unlink($file);
+        unlink($out);
+    }
+}
+
+if (($argv[1] ?? '') === '--worker') {
+    ensure(in_array($argv[2] ?? '', ['baseline', 'candidate'], true), 'Invalid worker variant');
+    echo json_encode(worker($argv[2], $argv[3]), JSON_THROW_ON_ERROR), PHP_EOL;
+    exit(0);
+}
+
+$opcache = $argv[1] ?? '0';
+ensure(in_array($opcache, ['0', '1'], true), 'Expected OPcache mode 0 or 1');
+$samples = ['baseline' => [], 'candidate' => []];
+for ($round = 0; $round < 5; ++$round) {
+    $order = $round % 2 === 0 ? ['baseline', 'candidate'] : ['candidate', 'baseline'];
+    foreach ($order as $variant) {
+        $process = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=' . $opcache, '-d', 'opcache.jit=0',
+            '-d', 'opcache.jit_buffer_size=0', __FILE__, '--worker', $variant, $opcache],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        ensure(is_resource($process), 'Cannot start benchmark worker');
+        fclose($pipes[0]);
+        $output = stream_get_contents($pipes[1]);
+        $error = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        ensure(proc_close($process) === 0, 'Worker failed: ' . $error . $output);
+        $times = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+        foreach ($times as $name => $time) {
+            $samples[$variant][$name][] = $time;
+        }
+    }
+}
+
+foreach ($samples['baseline'] as $name => $before) {
+    $after = $samples['candidate'][$name] ?? [];
+    ensure(count($before) === 5 && count($after) === 5, 'Incomplete paired samples: ' . $name);
+    sort($before);
+    sort($after);
+    echo 'BENCH ', json_encode([
+        'scenario' => $name, 'php' => PHP_VERSION, 'opcache' => (int) $opcache,
+        'medianNs' => ['before' => $before[2], 'after' => $after[2]],
+        'samplesNs' => ['before' => $before, 'after' => $after],
+        'changePercent' => ($after[2] / $before[2] - 1) * 100,
+    ], JSON_THROW_ON_ERROR), PHP_EOL;
+}
