@@ -12,6 +12,8 @@ use Componenta\Stdlib\StreamWriter;
 use GuzzleHttp\Psr7\FnStream;
 use GuzzleHttp\Psr7\Utils;
 
+require __DIR__ . '/benchmark-statistics.php';
+
 function ensure(bool $condition, string $message): void
 {
     if (!$condition) {
@@ -25,8 +27,14 @@ function worker(string $variant, string $opcache): array
     require $root . '/vendor/autoload.php';
     $prefix = 'Componenta\\Stdlib\\';
     $packages = ['resource-stream-reader', 'resource-stream-writer', 'stream-reader', 'stream-writer', 'file-reader'];
-    $sourcePrefix = $variant === 'baseline' ? '.baseline-' : '.integration-';
-    $roots = array_map(static fn (string $package): string => $root . '/' . $sourcePrefix . $package . '/src', $packages);
+    $roots = array_map(static function (string $package) use ($root, $variant): string {
+        $sourcePrefix = match (true) {
+            $variant === 'baseline' => '.baseline-',
+            $variant === 'previous' && in_array($package, ['resource-stream-writer', 'stream-writer'], true) => '.previous-',
+            default => '.integration-',
+        };
+        return $root . '/' . $sourcePrefix . $package . '/src';
+    }, $packages);
     $roots[] = $root . '/src'; // FileWriter production source is unchanged.
     foreach ($roots as $path) {
         ensure(is_dir($path), 'Missing exact source checkout: ' . $path);
@@ -228,16 +236,17 @@ function worker(string $variant, string $opcache): array
 }
 
 if (($argv[1] ?? '') === '--worker') {
-    ensure(in_array($argv[2] ?? '', ['baseline', 'candidate'], true), 'Invalid worker variant');
+    ensure(in_array($argv[2] ?? '', ['baseline', 'previous', 'candidate'], true), 'Invalid worker variant');
     echo json_encode(worker($argv[2], $argv[3]), JSON_THROW_ON_ERROR), PHP_EOL;
     exit(0);
 }
 
 $opcache = $argv[1] ?? '0';
 ensure(in_array($opcache, ['0', '1'], true), 'Expected OPcache mode 0 or 1');
-$samples = ['baseline' => [], 'candidate' => []];
-for ($round = 0; $round < 5; ++$round) {
-    $order = $round % 2 === 0 ? ['baseline', 'candidate'] : ['candidate', 'baseline'];
+$samples = ['baseline' => [], 'previous' => [], 'candidate' => []];
+$orders = benchmarkOrders();
+$scenarioNames = null;
+foreach ($orders as $order) {
     foreach ($order as $variant) {
         $process = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=' . $opcache, '-d', 'opcache.jit=0',
             '-d', 'opcache.jit_buffer_size=0', __FILE__, '--worker', $variant, $opcache],
@@ -250,6 +259,9 @@ for ($round = 0; $round < 5; ++$round) {
         fclose($pipes[2]);
         ensure(proc_close($process) === 0, 'Worker failed: ' . $error . $output);
         $times = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+        ensure(is_array($times) && $times !== [], 'Missing worker measurements');
+        $scenarioNames ??= array_keys($times);
+        ensure(array_keys($times) === $scenarioNames, 'Worker scenario list differs');
         foreach ($times as $name => $time) {
             $samples[$variant][$name][] = $time;
         }
@@ -258,13 +270,15 @@ for ($round = 0; $round < 5; ++$round) {
 
 foreach ($samples['baseline'] as $name => $before) {
     $after = $samples['candidate'][$name] ?? [];
-    ensure(count($before) === 5 && count($after) === 5, 'Incomplete paired samples: ' . $name);
-    sort($before);
-    sort($after);
-    echo 'BENCH ', json_encode([
+    $metadata = [
         'scenario' => $name, 'php' => PHP_VERSION, 'opcache' => (int) $opcache,
-        'medianNs' => ['before' => $before[2], 'after' => $after[2]],
-        'samplesNs' => ['before' => $before, 'after' => $after],
-        'changePercent' => ($after[2] / $before[2] - 1) * 100,
-    ], JSON_THROW_ON_ERROR), PHP_EOL;
+        'roundOrders' => $orders,
+    ];
+    // Keep BENCH and its existing fields for original-source comparisons.
+    echo 'BENCH ', json_encode($metadata + benchmarkComparison($before, $after), JSON_THROW_ON_ERROR), PHP_EOL;
+    // The previous writer variant shares exactly the candidate reader sources.
+    echo 'BENCH_STEP ', json_encode(
+        $metadata + benchmarkComparison($samples['previous'][$name] ?? [], $after),
+        JSON_THROW_ON_ERROR,
+    ), PHP_EOL;
 }

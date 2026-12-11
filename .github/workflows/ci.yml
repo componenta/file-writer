@@ -116,7 +116,23 @@ jobs:
           ref: b96dba6e070b05315bf38f662f4a7d0869673474
           path: .baseline-file-reader
           persist-credentials: false
-      - name: Paired stream I/O benchmarks against original sources
+      - uses: actions/checkout@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          repository: componenta/resource-stream-writer
+          ref: 45a60e0f2f9791d0efdade34ffe718739d53fbf5
+          path: .previous-resource-stream-writer
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          repository: componenta/stream-writer
+          ref: d8c757a0d9e48f750836b3b217f52bbfb00f56ff
+          path: .previous-stream-writer
+          persist-credentials: false
+      - name: Verify paired benchmark statistics
+        run: php integration/benchmark-statistics-test.php
+      - name: Paired stream I/O benchmarks against original and previous sources
         if: matrix.os == 'ubuntu-latest'
         shell: bash
         env:
@@ -128,6 +144,8 @@ jobs:
           test "$(git -C .baseline-stream-reader rev-parse HEAD)" = "c45949ee1b663a337bfa6dddd4421920b72ef69b"
           test "$(git -C .baseline-stream-writer rev-parse HEAD)" = "9c560ecc360329644c3fa2de5bfa07e9ab82978b"
           test "$(git -C .baseline-file-reader rev-parse HEAD)" = "b96dba6e070b05315bf38f662f4a7d0869673474"
+          test "$(git -C .previous-resource-stream-writer rev-parse HEAD)" = "45a60e0f2f9791d0efdade34ffe718739d53fbf5"
+          test "$(git -C .previous-stream-writer rev-parse HEAD)" = "d8c757a0d9e48f750836b3b217f52bbfb00f56ff"
           php integration/benchmark-stream-io.php 0
           php integration/benchmark-stream-io.php 1
       - name: Verify streaming writes with a bounded PHP memory limit
