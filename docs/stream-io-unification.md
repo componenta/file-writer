@@ -222,3 +222,45 @@ The next exact reader graph removes the intermediate read Closure from the share
 
 Both writer production pins remain unchanged. This graph is a candidate, not an accepted performance result: the PSR reader and FileReader matrices and the new integrated paired benchmarks are not yet fully verified at this checkpoint. The original source benchmarks, independent model, 32-bit tests, mutation and memory gates remain intact. No releases or main merges.
 
+## Verified direct-generator graph and complete-progress writer candidate
+
+All three reader matrices passed with the direct-generator lifecycle: native reader 47 tests / 174 assertions, 92.6% coverage; PSR reader 159 tests / 2,288 assertions, 96.0% coverage; FileReader 203 tests / 1,983 assertions, 91.7% coverage. PHPStan MAX passed. The [exact integrated graph](https://github.com/componenta/file-writer/actions/runs/48890217176) passed all four PHP/OS jobs with strengthened untimed cursor checks, 760 independent model steps and 59,743 exact checks per native width. Both Linux jobs emitted all 44 benchmark records.
+
+OPcache-on median latency deltas against original sources (negative is faster):
+
+| Scenario | PHP 8.4 | PHP 8.5 |
+| --- | ---: | ---: |
+| native-prefix-64-auto | -2.10% | -2.53% |
+| psr-prefix-64-auto | -6.06% | -1.65% |
+| native-prefix-64-consume | -5.37% | -5.89% |
+| psr-prefix-64-consume | -14.77% | -10.04% |
+| native-read-128k | +7.00% | -0.64% |
+| psr-read-128k | +4.02% | +1.01% |
+| native-chunks-4k | +3.11% | +0.23% |
+| psr-chunks-4k | +6.22% | +3.53% |
+| native-lines | +0.30% | +1.23% |
+| psr-lines | -0.05% | -0.02% |
+| native-tail-64 | -4.27% | -3.64% |
+| psr-tail-64 | -4.80% | -3.09% |
+| file-prefix-64 | +1.21% | -0.63% |
+| file-tail-64 | +0.78% | -1.04% |
+| native-write-64 | -0.07% | +1.92% |
+| psr-write-64 | +5.29% | +7.38% |
+| native-write-128k | -0.35% | +0.44% |
+| psr-write-128k | +1.64% | +1.40% |
+| native-write-chunks | +4.36% | +6.89% |
+| psr-write-chunks | +10.21% | +7.49% |
+| psr-short-write-4k | +11.55% | +14.72% |
+| file-write-64 | -8.43% | +1.02% |
+
+Short prefix and tail regressions are reversed on both PHP versions; the native large-read result and PSR chunk overhead merit further checking. File-write timings are variable. The previous physical mutation score applies to the unchanged writer graph only, not the next writer candidate.
+
+A local PHP 8.4.24 synthetic experiment compared five write-loop strategies and two calculated-size variants. Eager callable binding slowed complete writes; a separate first-write path improved complete writes but slowed repeated partial writes. The selected candidate retains one adaptive loop and checks complete positive progress before the invalid-count checks. All 1,708 modeled cases matched the previous loop exactly in requests, accepted bytes, count and error outcomes, including false, zero, negative and over-reported progress and thrown exceptions. Three OPcache-on trials against the prior loop showed modeled latency reductions of 1.8–8.1% for 64-byte full writes, 1.3–5.9% for 4 KiB full writes, 1.6–1.8% for 128 KiB full writes, and mixed repeated 31-byte partial progress (-5.3% to +0.8% latency change). These are isolated synthetic transport results, not package benchmark claims. No performance threshold or public contract changed.
+
+Exact writer pins and package results:
+
+- Native writer [`45a60e0`](https://github.com/componenta/resource-stream-writer/commit/45a60e0f2f9791d0efdade34ffe718739d53fbf5), [CI](https://github.com/componenta/resource-stream-writer/actions/runs/48890915022): four jobs passed, 21 tests / 66 assertions, PHPStan MAX, 95.3% coverage. Added partial-stall test verifying accepted prefix, ownership and diagnostic handler restoration.
+- PSR writer [`4ac771f`](https://github.com/componenta/stream-writer/commit/4ac771f8c64d4f32767befa056d186a7cf582aa8), [CI](https://github.com/componenta/stream-writer/actions/runs/48890976848): four jobs passed, 23 tests / 62 assertions, PHPStan MAX, 93.7% coverage. Added late failure mapping, programming-error identity and invalid-count tests after positive progress.
+
+The reader pins are unchanged. The new exact integrated source [`a03dcc2`](https://github.com/componenta/file-writer/commit/a03dcc255a5f3d3f25051a5de25314d2ed085e29) pins both new writer candidates, including the native writer in both physical-mutation jobs. [Integration CI](https://github.com/componenta/file-writer/actions/runs/48891282657) and [physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48891282621) were pending when this checkpoint was recorded. No main merge or release.
+
