@@ -303,3 +303,30 @@ New exact candidate pins:
 
 The reader graph is unchanged. The partial-write problem remains open; no main merge or release.
 
+## Verified fused chunk budget graph and balanced benchmark methodology
+
+The [exact fused-budget graph](https://github.com/componenta/file-writer/actions/runs/48893246470) passed all four PHP/OS jobs with 27 scenarios per OPcache mode (54 comparison records per Linux job), 760 independent model steps and 59,743 exact checks per native width. Its [physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48893246575) passed: 445 Linux kills plus 21 Windows kills, 466/506 (92.09% strict, including one invalid mutant in the denominator), 39 survivors. The earlier expanded-benchmark [mutation audit](https://github.com/componenta/file-writer/actions/runs/48892781467) also completed successfully with the same counts.
+
+OPcache-on median write latency deltas against original sources:
+
+| Scenario | PHP 8.4 | PHP 8.5 |
+| --- | ---: | ---: |
+| native-write-64 | +1.01% | +6.77% |
+| psr-write-64 | +8.82% | +14.86% |
+| native-write-128k | -0.07% | +11.27% |
+| psr-write-128k | +0.35% | +18.41% |
+| native-write-chunks | +9.35% | +11.51% |
+| psr-write-chunks | +6.26% | +10.60% |
+| native-write-chunks-unlimited | +6.62% | +7.91% |
+| psr-write-chunks-unlimited | +5.96% | +14.68% |
+| psr-short-write-4k (31 bytes) | +9.37% | +14.02% |
+| psr-short-write-4k-1 | +10.78% | +10.79% |
+| psr-short-write-4k-1024 | +15.87% | +24.02% |
+| psr-short-write-128k-1024 | +9.13% | -3.19% |
+
+These data do not establish the performance impact of the fused-budget change. The PHP 8.5 runner had substantial variability: the max/min latency spread exceeded 100% in every bounded/unlimited chunk-write case for both source variants, and reached 146% in the baseline native unlimited case. Unchanged reader operations also fluctuated: native prefix Auto -23.01%, native tail +7.58%, PSR tail +16.42% against the original sources. Previous runs cannot supply same-runner counterfactual timings. Retain the graph as a correctness-verified candidate; no final performance acceptance.
+
+The [benchmark methodology revision](https://github.com/componenta/file-writer/commit/53d52a13b5380fd784cdd3cef4b0b7adde6a2c62) introduces an exact previous-writer comparison on the same runner, using the previous native writer `45a60e0f2f9791d0efdade34ffe718739d53fbf5` and PSR writer `d8c757a0d9e48f750836b3b217f52bbfb00f56ff`, with the identical candidate reader sources. All six permutations of original/previous/candidate worker execution order are run, so each variant occupies each position twice. Existing BENCH records preserve the historical median-ratio and sorted sample fields; new chronological pairs, paired median change, paired change range, sample spread and round order fields preserve the raw evidence. BENCH_STEP records compare the current writer graph directly against the previous writer graph, with unchanged reader scenarios serving as negative controls. All 27 scenarios and untimed correctness assertions remain unchanged. Exact previous source checkouts and source-origin assertions are retained alongside the existing original and candidate source validation.
+
+New standalone PHP statistics tests cover balanced permutations, odd/even medians, chronological pairing, the distinction between median of ratios and ratio of medians, spread and invalid/incomplete samples. They passed locally on PHP 8.4.24; the local Git blob hashes match the published statistics helper and test. Package code and quality thresholds are unchanged in this revision. The [new integration run](https://github.com/componenta/file-writer/actions/runs/48896109534) is pending; no claim of improved package performance is made. No main merge or release.
+
