@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/resource-stream-writer
-          ref: 4fe61212db9a9eb71418929896a42f46522d6c79
+          ref: f7a7125e044279354233b2993b59d231f7be17b3
           path: .integration-resource-stream-writer
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/stream-writer
-          ref: 507c4e4c36e104e70c097870b11b950ec257bae9
+          ref: 3180fefa5ff05a8ae0c45f68b7dcee6f6f0aacde
           path: .integration-stream-writer
           persist-credentials: false
       - uses: actions/checkout@v4
