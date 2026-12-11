@@ -10,7 +10,6 @@ use Componenta\Stdlib\FileReader;
 use Componenta\Stdlib\FileReadLock;
 use Componenta\Stdlib\FileWriter;
 use Componenta\Stdlib\ResourceStreamReader;
-use Componenta\Stdlib\ResourceStreamReadMode;
 use Componenta\Stdlib\StreamReadMode;
 use Componenta\Stdlib\StreamIterator;
 use Componenta\Stdlib\StreamReader;
@@ -119,7 +118,7 @@ foreach (['signed.bin', 'unsigned.bin'] as $name) {
             // These relative seeks are representable even when the absolute
             // position is outside PHP's integer range.
             check32(fseek($native, -8, SEEK_END) === 0, 'Cannot position native cursor near the true end.');
-            check32(ResourceStreamReader::readPrefix($native, 8, ResourceStreamReadMode::Consume) === 'REALTAIL',
+            check32(ResourceStreamReader::readPrefix($native, 8, StreamReadMode::Consume) === 'REALTAIL',
                 'Native consume incorrectly depended on an absolute cursor.');
             $psr->seek(-8, SEEK_END);
             check32(StreamReader::readPrefix($psr, 8, StreamReadMode::Consume) === 'REALTAIL',

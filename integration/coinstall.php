@@ -9,7 +9,7 @@ use Componenta\Stdlib\FileWriteLock;
 use Componenta\Stdlib\Exception\FileWriteLockException;
 use Componenta\Stdlib\ResourceStreamWriter;
 use Componenta\Stdlib\ResourceStreamReader;
-use Componenta\Stdlib\ResourceStreamReadMode;
+use Componenta\Stdlib\StreamReadMode;
 use Componenta\Stdlib\StreamReader;
 use Componenta\Stdlib\StreamWriter;
 use GuzzleHttp\Psr7\Utils;
@@ -97,7 +97,7 @@ try {
         check(ftell($native) === $nativePosition, 'Native reader changed the caller position.');
         check(ResourceStreamReader::readRange($native, 65535, 3) === substr($payload, 65535, 3), 'Native reader range mismatch.');
         rewind($native);
-        $nativeChunks = ResourceStreamReader::readChunks($native, 4093, mode: ResourceStreamReadMode::Consume);
+        $nativeChunks = ResourceStreamReader::readChunks($native, 4093, mode: StreamReadMode::Consume);
         check($nativeChunks->current() === substr($payload, 0, 4093), 'Native reader first chunk mismatch.');
         unset($nativeChunks);
         check(ftell($native) === 4093, 'Native consume mode read beyond the delivered chunk.');

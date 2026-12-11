@@ -17,7 +17,7 @@ use Componenta\Stdlib\FileWriter;
 use Componenta\Stdlib\Hasher;
 use Componenta\Stdlib\LockMode;
 use Componenta\Stdlib\ResourceStreamReader;
-use Componenta\Stdlib\ResourceStreamReadMode;
+use Componenta\Stdlib\StreamReadMode;
 use Componenta\Stdlib\ResourceStreamWriter;
 use Componenta\Stdlib\StreamIterator;
 use Componenta\Stdlib\StreamReader;
@@ -134,9 +134,8 @@ try {
                 $position = $random->getInt(0, $size);
                 same(fseek($native, $position), 0, 'native initial seek');
                 $psr->seek($position);
-                $mode = $i % 3 === 0 ? ResourceStreamReadMode::Auto : ResourceStreamReadMode::Consume;
-                $psrMode = $mode === ResourceStreamReadMode::Auto ? StreamReadMode::Auto : StreamReadMode::Consume;
-                $start = $mode === ResourceStreamReadMode::Auto ? 0 : $position;
+                $mode = $i % 3 === 0 ? StreamReadMode::Auto : StreamReadMode::Consume;
+                $start = $mode === StreamReadMode::Auto ? 0 : $position;
                 $resultPosition = $position;
                 switch ($i % 10) {
                     case 0:
@@ -169,52 +168,52 @@ try {
                         $length = $random->getInt(0, 100000);
                         $expected = substr($model, $start, $length);
                         same(ResourceStreamReader::readPrefix($native, $length, $mode), $expected, 'native prefix');
-                        same(StreamReader::readPrefix($psr, $length, $psrMode), $expected, 'PSR short-read prefix');
-                        $resultPosition = $mode === ResourceStreamReadMode::Consume ? $position + strlen($expected) : $position;
+                        same(StreamReader::readPrefix($psr, $length, $mode), $expected, 'PSR short-read prefix');
+                        $resultPosition = $mode === StreamReadMode::Consume ? $position + strlen($expected) : $position;
                         break;
                     case 4:
                         $available = $size - $start;
                         $limit = max(0, $available - 1);
                         if ($available === 0) {
                             same(ResourceStreamReader::read($native, 0, $mode), '', 'native exact empty limit');
-                            same(StreamReader::read($psr, 0, $psrMode), '', 'PSR exact empty limit');
+                            same(StreamReader::read($psr, 0, $mode), '', 'PSR exact empty limit');
                         } else {
                             rejects(ResourceStreamReadSizeLimitException::class, static fn () =>
                                 ResourceStreamReader::read($native, $limit, $mode), 'native one-byte overflow');
                             rejects(StreamSizeLimitException::class, static fn () =>
-                                StreamReader::read($psr, $limit, $psrMode), 'PSR one-byte overflow');
+                                StreamReader::read($psr, $limit, $mode), 'PSR one-byte overflow');
                         }
-                        $resultPosition = $mode === ResourceStreamReadMode::Consume ? $size : $position;
+                        $resultPosition = $mode === StreamReadMode::Consume ? $size : $position;
                         break;
                     case 5:
                         $offset = $random->getInt(0, $size);
                         $length = $random->getInt(0, 70000);
                         $expected = substr($model, $offset, $length);
                         same(ResourceStreamReader::readRange($native, $offset, $length, $mode), $expected, 'native absolute range');
-                        same(StreamReader::readRange($psr, $offset, $length, $psrMode), $expected, 'PSR absolute range');
-                        $resultPosition = $mode === ResourceStreamReadMode::Consume ? $offset + strlen($expected) : $position;
+                        same(StreamReader::readRange($psr, $offset, $length, $mode), $expected, 'PSR absolute range');
+                        $resultPosition = $mode === StreamReadMode::Consume ? $offset + strlen($expected) : $position;
                         break;
                     case 6:
                         $length = $random->getInt(0, 70000);
                         $expected = $length === 0 ? '' : substr($model, -$length);
                         same(ResourceStreamReader::readTail($native, $length, $mode), $expected, 'native tail');
-                        same(StreamReader::readTail($psr, $length, $psrMode), $expected, 'PSR tail');
-                        $resultPosition = $mode === ResourceStreamReadMode::Consume ? $size : $position;
+                        same(StreamReader::readTail($psr, $length, $mode), $expected, 'PSR tail');
+                        $resultPosition = $mode === StreamReadMode::Consume ? $size : $position;
                         break;
                     case 7:
                         $chunkSize = [1, 7, 127, 8191, 8192, 8193, 65536][$random->getInt(0, 6)];
                         $remaining = substr($model, $start);
                         $expected = $remaining === '' ? [] : str_split($remaining, $chunkSize);
                         same(iterator_to_array(ResourceStreamReader::readChunks($native, $chunkSize, strlen($remaining), $mode, readAhead: true)), $expected, 'native chunk boundaries');
-                        same(iterator_to_array(StreamReader::readChunks($psr, $chunkSize, strlen($remaining), $psrMode)), $expected, 'PSR coalesced short-read boundaries');
-                        $resultPosition = $mode === ResourceStreamReadMode::Consume ? $size : $position;
+                        same(iterator_to_array(StreamReader::readChunks($psr, $chunkSize, strlen($remaining), $mode)), $expected, 'PSR coalesced short-read boundaries');
+                        $resultPosition = $mode === StreamReadMode::Consume ? $size : $position;
                         break;
                     case 8:
                         $remaining = substr($model, $start);
                         $expected = linesOf($remaining);
                         same(iterator_to_array(ResourceStreamReader::readLines($native, strlen($remaining), mode: $mode)), $expected, 'native binary LF lines');
-                        same(iterator_to_array(StreamReader::readLines($psr, strlen($remaining), mode: $psrMode)), $expected, 'PSR binary LF lines');
-                        $resultPosition = $mode === ResourceStreamReadMode::Consume ? $size : $position;
+                        same(iterator_to_array(StreamReader::readLines($psr, strlen($remaining), mode: $mode)), $expected, 'PSR binary LF lines');
+                        $resultPosition = $mode === StreamReadMode::Consume ? $size : $position;
                         break;
                     case 9:
                         $algorithm = $i % 2 === 0 ? 'sha512' : 'xxh3';

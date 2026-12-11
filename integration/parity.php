@@ -8,7 +8,6 @@ use Componenta\Stdlib\ResourceStreamReader;
 use Componenta\Stdlib\ResourceStreamWriter;
 use Componenta\Stdlib\StreamReader;
 use Componenta\Stdlib\StreamWriter;
-use Componenta\Stdlib\ResourceStreamReadMode;
 use Componenta\Stdlib\StreamReadMode;
 use GuzzleHttp\Psr7\Utils;
 
@@ -84,7 +83,7 @@ try {
             assertParity(iterator_to_array(StreamReader::readLines($psr, maxBytes: $size)), $lines, 'PSR lines');
             assertParity(ftell($native), $position, 'Native position not restored');
             assertParity($psr->tell(), $position, 'PSR position not restored');
-            assertParity(ResourceStreamReader::read($native, mode: ResourceStreamReadMode::Consume), substr($payload, $position), 'Native consume mode');
+            assertParity(ResourceStreamReader::read($native, mode: StreamReadMode::Consume), substr($payload, $position), 'Native consume mode');
             assertParity(StreamReader::read($psr, mode: StreamReadMode::Consume), substr($payload, $position), 'PSR consume mode');
         } finally {
             fclose($native);

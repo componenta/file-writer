@@ -13,3 +13,17 @@ FileWriter baseline `b14d0adbe53fb0211043292edd8725c185040e7d`. No production co
 These are unpublished source fixtures, not releases. The original source Composer constraint remains unchanged. The existing CI matrix checks exact installed source directories before the normal native writer suite and before the full co-installation, parity, candidate-io and independent-model checks. It retains the strict ambiguous autoload check, bounded-memory stream test, actual native i386 and sparse-file positioning tests, coverage and existing benchmark runs. Physical mutation and Windows survivor replay use the same exact native writer source and retain the original audit policy.
 
 Verified baseline native writer [CI](https://github.com/componenta/resource-stream-writer/actions/runs/48872138610): 20 tests / 61 assertions, PHPStan MAX, 94.1% line coverage, 101/103 detected mutations (98.06%). Native reader [CI](https://github.com/componenta/resource-stream-reader/actions/runs/48872636383): 46 tests / 172 assertions, PHPStan MAX, 92.7% line coverage, 275/284 detected mutations (96.83%). PSR writer [corrected CI](https://github.com/componenta/stream-writer/actions/runs/48872752371) passed. The first PSR reader run passed 157 tests / 2,284 assertions on Linux PHP 8.5 but failed static inference of an existing positive byte invariant; the corrected revision is pinned above. Exact integrated graph checks are pending. Paired performance comparison and canonical read-mode/position-lifecycle migration remain open. No main merge or release authorized.
+
+## Coordinated canonical mode and cursor lifecycle
+
+The [initial complete integration](https://github.com/componenta/file-writer/actions/runs/48873371662) passed all four PHP/OS jobs. Linux PHP 8.5 ran 198 FileWriter tests / 911 assertions (21 existing platform-dependent skips), the independent model (760 operation steps, 59,743 exact checks per native width), bounded-memory I/O, co-installation, and actual i386 sparse-file and rollback contracts. The physical mutation run was still in progress when this checkpoint was prepared.
+
+Updated exact reader fixture graph:
+
+| Package | Source revision | Candidate path version |
+| --- | --- | --- |
+| resource-stream-reader | [`ddb7140e7745fcf4bc1b4afb508ab2dfc7b51e32`](https://github.com/componenta/resource-stream-reader/commit/ddb7140e7745fcf4bc1b4afb508ab2dfc7b51e32) | 2.0.0 |
+| stream-reader | [`ee6ffa9d0855646beca50572e11028ff82590014`](https://github.com/componenta/stream-reader/commit/ee6ffa9d0855646beca50572e11028ff82590014) | 1.2.0 |
+| file-reader | [`10a21aa24ff976b368eae3168f3e398b7f47c136`](https://github.com/componenta/file-reader/commit/10a21aa24ff976b368eae3168f3e398b7f47c136) | 1.1.0 |
+
+Both writers retain their previous verified pins. The native reader's old public ResourceStreamReadMode is removed; StreamReadMode is the single enum, provided by the native reader. Version 2.0.0 for that fixture is deliberate because the old native enum is removed. PSR 1.2.0 carries the same public StreamReadMode name from the shared dependency. Integration scripts migrate to this single type and remove the redundant mode conversion; all expected observations and checks remain unchanged. The native package excludes older PSR readers that would declare the enum again. FileWriter production dependencies and implementation are untouched. No release or main merge authorized. The refreshed graph and paired benchmark acceptance remain pending.

@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/resource-stream-reader
-          ref: a3ff3b71789b54d878e3a8068f9ef44a99bc5d39
+          ref: ddb7140e7745fcf4bc1b4afb508ab2dfc7b51e32
           path: .integration-resource-stream-reader
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/stream-reader
-          ref: 266e92aacb9afb4f3f5b747f0559e324d653201c
+          ref: ee6ffa9d0855646beca50572e11028ff82590014
           path: .integration-stream-reader
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/file-reader
-          ref: 3c83d3293f8ee1ec3573cdd7bd78fcc396d2e764
+          ref: 10a21aa24ff976b368eae3168f3e398b7f47c136
           path: .integration-file-reader
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
@@ -71,7 +71,7 @@ jobs:
       - name: Verify shared namespace and reader/writer interoperability
         shell: bash
         run: |
-          composer require --dev --no-update --no-interaction 'componenta/resource-stream-reader:~1.0' 'componenta/file-reader:~1.0' 'componenta/stream-reader:~1.0' 'componenta/stream-writer:~1.0' 'componenta/stream-iterator:~1.0' 'componenta/hasher:~1.0' 'componenta/file-hasher:~1.0' 'componenta/file-lock:~1.0' 'guzzlehttp/psr7:~3.6'
+          composer require --dev --no-update --no-interaction 'componenta/resource-stream-reader:^2.0' 'componenta/file-reader:~1.0' 'componenta/stream-reader:^1.2' 'componenta/stream-writer:~1.0' 'componenta/stream-iterator:~1.0' 'componenta/hasher:~1.0' 'componenta/file-hasher:~1.0' 'componenta/file-lock:~1.0' 'guzzlehttp/psr7:~3.6'
           composer update --with-all-dependencies --no-interaction --prefer-dist
           for package in resource-stream-reader resource-stream-writer stream-reader stream-writer file-reader; do
             diff -qr ".integration-$package/src" "vendor/componenta/$package/src"
