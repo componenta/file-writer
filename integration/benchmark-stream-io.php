@@ -13,6 +13,7 @@ use GuzzleHttp\Psr7\FnStream;
 use GuzzleHttp\Psr7\Utils;
 
 require __DIR__ . '/benchmark-statistics.php';
+require __DIR__ . '/benchmark-fixtures.php';
 
 function ensure(bool $condition, string $message): void
 {
@@ -63,15 +64,19 @@ function worker(string $variant, string $opcache): array
     ensure(extension_loaded('Zend OPcache') && (string) ini_get('opcache.enable_cli') === $opcache, 'Wrong OPcache setting');
     $nativeMode = $variant === 'baseline'
         ? \Componenta\Stdlib\ResourceStreamReadMode::Consume : StreamReadMode::Consume;
-    $line = str_repeat("a\0b", 21) . "\n";
-    $payload = str_repeat($line, 2048);
+    $lines = benchmarkLines();
+    $payload = implode('', $lines);
     $small = substr($payload, 0, 64);
     $chunks = str_split($payload, 4096);
     $native = fopen('php://memory', 'w+b');
     $nativeOut = fopen('php://memory', 'w+b');
     $psr = Utils::streamFor($payload);
-    $psrOut = Utils::streamFor(fopen('php://memory', 'w+b'));
-    $shortInner = Utils::streamFor(fopen('php://memory', 'w+b'));
+    $psrOutHandle = fopen('php://memory', 'w+b');
+    $shortHandle = fopen('php://memory', 'w+b');
+    $shortLargeHandle = fopen('php://memory', 'w+b');
+    ensure(is_resource($psrOutHandle) && is_resource($shortHandle) && is_resource($shortLargeHandle), 'Cannot create PSR output fixtures');
+    $psrOut = Utils::streamFor($psrOutHandle);
+    $shortInner = Utils::streamFor($shortHandle);
     $short = FnStream::decorate($shortInner, [
         'write' => static fn (string $bytes): int => $shortInner->write(substr($bytes, 0, 31)),
     ]);
@@ -81,7 +86,7 @@ function worker(string $variant, string $opcache): array
     $shortWide = FnStream::decorate($shortInner, [
         'write' => static fn (string $bytes): int => $shortInner->write(substr($bytes, 0, 1024)),
     ]);
-    $shortLargeInner = Utils::streamFor(fopen('php://memory', 'w+b'));
+    $shortLargeInner = Utils::streamFor($shortLargeHandle);
     $shortLarge = FnStream::decorate($shortLargeInner, [
         'write' => static fn (string $bytes): int => $shortLargeInner->write(substr($bytes, 0, 1024)),
     ]);
@@ -108,8 +113,8 @@ function worker(string $variant, string $opcache): array
             'psr-read-128k' => [static fn () => StreamReader::read($psr), $payload, 1500],
             'native-chunks-4k' => [static fn () => iterator_to_array(ResourceStreamReader::readChunks($native, 4096, readAhead: true)), $chunks, 500],
             'psr-chunks-4k' => [static fn () => iterator_to_array(StreamReader::readChunks($psr, 4096)), $chunks, 500],
-            'native-lines' => [static fn () => iterator_to_array(ResourceStreamReader::readLines($native)), array_fill(0, 2048, $line), 150],
-            'psr-lines' => [static fn () => iterator_to_array(StreamReader::readLines($psr)), array_fill(0, 2048, $line), 150],
+            'native-lines' => [static fn () => iterator_to_array(ResourceStreamReader::readLines($native)), $lines, 150],
+            'psr-lines' => [static fn () => iterator_to_array(StreamReader::readLines($psr)), $lines, 150],
             'native-tail-64' => [static fn () => ResourceStreamReader::readTail($native, 64), substr($payload, -64), 10000],
             'psr-tail-64' => [static fn () => StreamReader::readTail($psr, 64), substr($payload, -64), 10000],
             'file-prefix-64' => [static fn () => FileReader::readPrefix($file, 64), $small, 4000],
@@ -188,11 +193,33 @@ function worker(string $variant, string $opcache): array
             // Each consuming prefix case rewinds only its own input first.
             $nativeAfter = $name === 'native-prefix-64-consume' ? strlen($small) : $nativeBefore;
             $psrAfter = $name === 'psr-prefix-64-consume' ? strlen($small) : $psrBefore;
+            $target = match (true) {
+                str_starts_with($name, 'native-write') => $nativeOut,
+                str_starts_with($name, 'psr-write') => $psrOutHandle,
+                str_starts_with($name, 'psr-short-write-4k') => $shortHandle,
+                $name === 'psr-short-write-128k-1024' => $shortLargeHandle,
+                $name === 'file-write-64' => $out,
+                default => null,
+            };
+            $expectedOutput = match (true) {
+                str_ends_with($name, 'write-64') => $small,
+                str_starts_with($name, 'psr-short-write-4k') => $chunks[0],
+                default => $payload,
+            };
+            if ($target !== null) {
+                benchmarkSeedOutput($target, $expectedOutput);
+            }
             ensure($operation() === $expected, 'Incorrect preflight result: ' . $name);
             ensure(ftell($native) === $nativeAfter, 'Unexpected native preflight cursor: ' . $name);
             ensure($psr->tell() === $psrAfter, 'Unexpected PSR preflight cursor: ' . $name);
+            if ($target !== null) {
+                benchmarkVerifyOutput($target, $expectedOutput, $name . ' preflight');
+            }
             for ($i = 0; $i < min(100, $iterations); ++$i) {
                 $operation();
+            }
+            if ($target !== null) {
+                benchmarkSeedOutput($target, $expectedOutput);
             }
             $start = hrtime(true);
             for ($i = 0; $i < $iterations; ++$i) {
@@ -202,24 +229,8 @@ function worker(string $variant, string $opcache): array
             ensure($actual === $expected, 'Incorrect measured result: ' . $name);
             ensure(ftell($native) === $nativeAfter, 'Unexpected native measured cursor: ' . $name);
             ensure($psr->tell() === $psrAfter, 'Unexpected PSR measured cursor: ' . $name);
-            if (str_starts_with($name, 'native-write')) {
-                rewind($nativeOut);
-                ensure(stream_get_contents($nativeOut) === ($name === 'native-write-64' ? $small : $payload), 'Wrong native output');
-            }
-            if (str_starts_with($name, 'psr-write')) {
-                $psrOut->rewind();
-                ensure($psrOut->getContents() === ($name === 'psr-write-64' ? $small : $payload), 'Wrong PSR output');
-            }
-            if (str_starts_with($name, 'psr-short-write-4k')) {
-                $shortInner->rewind();
-                ensure($shortInner->getContents() === $chunks[0], 'Wrong partial-write output: ' . $name);
-            }
-            if ($name === 'psr-short-write-128k-1024') {
-                $shortLargeInner->rewind();
-                ensure($shortLargeInner->getContents() === $payload, 'Wrong large partial-write output');
-            }
-            if ($name === 'file-write-64') {
-                ensure(file_get_contents($out) === $small, 'Wrong file output');
+            if ($target !== null) {
+                benchmarkVerifyOutput($target, $expectedOutput, $name . ' measured');
             }
         }
         return $times;

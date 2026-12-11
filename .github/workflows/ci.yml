@@ -132,6 +132,8 @@ jobs:
           persist-credentials: false
       - name: Verify paired benchmark statistics
         run: php integration/benchmark-statistics-test.php
+      - name: Verify benchmark fixture integrity
+        run: php integration/benchmark-fixtures-test.php
       - name: Paired stream I/O benchmarks against original and previous sources
         if: matrix.os == 'ubuntu-latest'
         shell: bash
