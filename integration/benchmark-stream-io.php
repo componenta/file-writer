@@ -136,6 +136,16 @@ function worker(string $variant, string $opcache): array
                 StreamWriter::writeChunks($psrOut, $chunks, strlen($payload));
                 return $psrOut->tell();
             }, strlen($payload), 500],
+            'native-write-chunks-unlimited' => [static function () use ($nativeOut, $chunks, $payload): int {
+                rewind($nativeOut);
+                ResourceStreamWriter::writeChunks($nativeOut, $chunks);
+                return ftell($nativeOut);
+            }, strlen($payload), 500],
+            'psr-write-chunks-unlimited' => [static function () use ($psrOut, $chunks, $payload): int {
+                $psrOut->rewind();
+                StreamWriter::writeChunks($psrOut, $chunks);
+                return $psrOut->tell();
+            }, strlen($payload), 500],
             'psr-short-write-4k' => [static function () use ($shortInner, $short, $chunks): int {
                 $shortInner->rewind();
                 StreamWriter::write($short, $chunks[0]);
