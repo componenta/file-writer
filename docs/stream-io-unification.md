@@ -206,3 +206,19 @@ A local synthetic PHP 8.4.24 lifecycle comparison (not the installed packages) c
 
 Benchmark review: the existing worker checks both saved input cursors for non-consuming scenarios; its consume cases verify output but skip both cursor assertions. The independent model remains in place. Strengthen the benchmark's untimed assertions to check exact consumed cursor and unchanged other input cursor before using those cases as standalone correctness evidence. No test expectations or gates have been weakened. No release or main merge authorized.
 
+## Direct-generator lifecycle candidate and cursor benchmark checks
+
+The [corrected lazy-dispatch graph physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48887015214) completed successfully: 445 Linux kills, 21 additional Windows kills, 466/506 (92.09% strict, including one invalid mutant in the denominator), 39 surviving mutations. This is evidence for the writer graph pinned in that run.
+
+The [cursor-assertion revision](https://github.com/componenta/file-writer/commit/3abde21c7cf954ee774066da49eafab3cc5c4205) independently asserts both input cursor positions after preflight and after timed execution for every scenario, including exact 64-byte consumption and preservation of the other input cursor. These checks are outside the timed interval. Its [four-job integration run](https://github.com/componenta/file-writer/actions/runs/48889583394) passed with the previous reader pins. The independent model and all existing gates remain unchanged.
+
+A repeated isolated PHP 8.4.24 experiment with OPcache enabled confirmed all 2,160 modeled cases and median latency changes of -16.54% Auto and -18.34% Consume against the callback model. A separate local generator test confirmed that a by-reference adaptive target can be extended from the consumer between yields. These results are not package-level performance evidence.
+
+The next exact reader graph removes the intermediate read Closure from the shared lifecycle entirely. The existing transport positioning operations for range, tail and adaptive prefix move into unstarted private generator helpers; no duplicate cursor lifecycle or block algorithm. Argument validation, caller ownership, read modes, error mapping and lazy restoration remain unchanged. Added regression tests verify that abandoned unstarted readers do not access the transport and that invalid native resources still fail on first iteration.
+
+- Native reader: [`0359d9c`](https://github.com/componenta/resource-stream-reader/commit/0359d9cdafd9cbb074f0499496f1dfb3f29b2b15). [CI](https://github.com/componenta/resource-stream-reader/actions/runs/48889890449): all four PHP/OS jobs successful; 47 tests / 174 assertions, PHPStan MAX, 92.6% line coverage on Linux PHP 8.5.
+- PSR reader: [`1ba9d15`](https://github.com/componenta/stream-reader/commit/1ba9d154461c9d4660116982495001e0eebe55ed), with the matching native dependency pinned in [CI](https://github.com/componenta/stream-reader/actions/runs/48889985265).
+- FileReader: [`72780cc`](https://github.com/componenta/file-reader/commit/72780cc42f1bc8ed751d3dd89335432396390978), dependency-pin-only [CI](https://github.com/componenta/file-reader/actions/runs/48890016278).
+
+Both writer production pins remain unchanged. This graph is a candidate, not an accepted performance result: the PSR reader and FileReader matrices and the new integrated paired benchmarks are not yet fully verified at this checkpoint. The original source benchmarks, independent model, 32-bit tests, mutation and memory gates remain intact. No releases or main merges.
+
