@@ -67,6 +67,16 @@ function worker(string $variant, string $opcache): array
     $short = FnStream::decorate($shortInner, [
         'write' => static fn (string $bytes): int => $shortInner->write(substr($bytes, 0, 31)),
     ]);
+    $shortOne = FnStream::decorate($shortInner, [
+        'write' => static fn (string $bytes): int => $shortInner->write(substr($bytes, 0, 1)),
+    ]);
+    $shortWide = FnStream::decorate($shortInner, [
+        'write' => static fn (string $bytes): int => $shortInner->write(substr($bytes, 0, 1024)),
+    ]);
+    $shortLargeInner = Utils::streamFor(fopen('php://memory', 'w+b'));
+    $shortLarge = FnStream::decorate($shortLargeInner, [
+        'write' => static fn (string $bytes): int => $shortLargeInner->write(substr($bytes, 0, 1024)),
+    ]);
     $file = tempnam(sys_get_temp_dir(), 'io-bench-in-');
     $out = tempnam(sys_get_temp_dir(), 'io-bench-out-');
     ensure(is_resource($native) && is_resource($nativeOut) && is_string($file) && is_string($out), 'Cannot create local benchmark fixtures');
@@ -131,6 +141,21 @@ function worker(string $variant, string $opcache): array
                 StreamWriter::write($short, $chunks[0]);
                 return $shortInner->tell();
             }, 4096, 500],
+            'psr-short-write-4k-1' => [static function () use ($shortInner, $shortOne, $chunks): int {
+                $shortInner->rewind();
+                StreamWriter::write($shortOne, $chunks[0]);
+                return $shortInner->tell();
+            }, 4096, 50],
+            'psr-short-write-4k-1024' => [static function () use ($shortInner, $shortWide, $chunks): int {
+                $shortInner->rewind();
+                StreamWriter::write($shortWide, $chunks[0]);
+                return $shortInner->tell();
+            }, 4096, 2000],
+            'psr-short-write-128k-1024' => [static function () use ($shortLargeInner, $shortLarge, $payload): int {
+                $shortLargeInner->rewind();
+                StreamWriter::write($shortLarge, $payload);
+                return $shortLargeInner->tell();
+            }, strlen($payload), 300],
             'file-write-64' => [static function () use ($out, $small): int {
                 FileWriter::write($out, $small);
                 return 64;
@@ -167,9 +192,13 @@ function worker(string $variant, string $opcache): array
                 $psrOut->rewind();
                 ensure($psrOut->getContents() === ($name === 'psr-write-64' ? $small : $payload), 'Wrong PSR output');
             }
-            if ($name === 'psr-short-write-4k') {
+            if (str_starts_with($name, 'psr-short-write-4k')) {
                 $shortInner->rewind();
-                ensure($shortInner->getContents() === $chunks[0], 'Wrong partial-write output');
+                ensure($shortInner->getContents() === $chunks[0], 'Wrong partial-write output: ' . $name);
+            }
+            if ($name === 'psr-short-write-128k-1024') {
+                $shortLargeInner->rewind();
+                ensure($shortLargeInner->getContents() === $payload, 'Wrong large partial-write output');
             }
             if ($name === 'file-write-64') {
                 ensure(file_get_contents($out) === $small, 'Wrong file output');
@@ -182,6 +211,7 @@ function worker(string $variant, string $opcache): array
         $psr->close();
         $psrOut->close();
         $shortInner->close();
+        $shortLargeInner->close();
         unlink($file);
         unlink($out);
     }
