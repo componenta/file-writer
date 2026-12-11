@@ -141,7 +141,13 @@ function worker(string $variant, string $opcache): array
         foreach ($cases as $name => [$operation, $expected, $iterations]) {
             $nativeBefore = ftell($native);
             $psrBefore = $psr->tell();
+            ensure(is_int($nativeBefore), 'Cannot determine native input position: ' . $name);
+            // Each consuming prefix case rewinds only its own input first.
+            $nativeAfter = $name === 'native-prefix-64-consume' ? strlen($small) : $nativeBefore;
+            $psrAfter = $name === 'psr-prefix-64-consume' ? strlen($small) : $psrBefore;
             ensure($operation() === $expected, 'Incorrect preflight result: ' . $name);
+            ensure(ftell($native) === $nativeAfter, 'Unexpected native preflight cursor: ' . $name);
+            ensure($psr->tell() === $psrAfter, 'Unexpected PSR preflight cursor: ' . $name);
             for ($i = 0; $i < min(100, $iterations); ++$i) {
                 $operation();
             }
@@ -151,9 +157,8 @@ function worker(string $variant, string $opcache): array
             }
             $times[$name] = (hrtime(true) - $start) / $iterations;
             ensure($actual === $expected, 'Incorrect measured result: ' . $name);
-            if (!str_contains($name, 'consume')) {
-                ensure(ftell($native) === $nativeBefore && $psr->tell() === $psrBefore, 'Unexpected read cursor change: ' . $name);
-            }
+            ensure(ftell($native) === $nativeAfter, 'Unexpected native measured cursor: ' . $name);
+            ensure($psr->tell() === $psrAfter, 'Unexpected PSR measured cursor: ' . $name);
             if (str_starts_with($name, 'native-write')) {
                 rewind($nativeOut);
                 ensure(stream_get_contents($nativeOut) === ($name === 'native-write-64' ? $small : $payload), 'Wrong native output');
