@@ -10,12 +10,48 @@ jobs:
         php: ['8.4', '8.5']
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: componenta/resource-stream-reader
+          ref: a3ff3b71789b54d878e3a8068f9ef44a99bc5d39
+          path: .integration-resource-stream-reader
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: componenta/resource-stream-writer
+          ref: 8d511ca2613afa37ac5bb3efcdd222ebd1ee1552
+          path: .integration-resource-stream-writer
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: componenta/stream-reader
+          ref: 266e92aacb9afb4f3f5b747f0559e324d653201c
+          path: .integration-stream-reader
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: componenta/stream-writer
+          ref: 4442282f0e9284127cbd0ad0beb67f8d60253877
+          path: .integration-stream-writer
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: componenta/file-reader
+          ref: 3c83d3293f8ee1ec3573cdd7bd78fcc396d2e764
+          path: .integration-file-reader
+          persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
           coverage: ${{ runner.os == 'Linux' && matrix.php == '8.5' && 'xdebug' || 'none' }}
       - run: composer validate --strict
+      - name: Configure exact coordinated I/O sources
+        shell: bash
+        run: bash integration/configure-stream-candidates.sh
       - run: composer install --no-interaction --prefer-dist
+      - name: Verify the native writer source
+        shell: bash
+        run: diff -qr .integration-resource-stream-writer/src vendor/componenta/resource-stream-writer/src
       - run: composer check
       - name: Measure parent and child line coverage
         if: matrix.os == 'ubuntu-latest' && matrix.php == '8.5'
@@ -37,6 +73,9 @@ jobs:
         run: |
           composer require --dev --no-update --no-interaction 'componenta/resource-stream-reader:~1.0' 'componenta/file-reader:~1.0' 'componenta/stream-reader:~1.0' 'componenta/stream-writer:~1.0' 'componenta/stream-iterator:~1.0' 'componenta/hasher:~1.0' 'componenta/file-hasher:~1.0' 'componenta/file-lock:~1.0' 'guzzlehttp/psr7:~3.6'
           composer update --with-all-dependencies --no-interaction --prefer-dist
+          for package in resource-stream-reader resource-stream-writer stream-reader stream-writer file-reader; do
+            diff -qr ".integration-$package/src" "vendor/componenta/$package/src"
+          done
           composer dump-autoload --optimize --strict-ambiguous
           php integration/coinstall.php
           php integration/parity.php
