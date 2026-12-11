@@ -264,3 +264,42 @@ Exact writer pins and package results:
 
 The reader pins are unchanged. The new exact integrated source [`a03dcc2`](https://github.com/componenta/file-writer/commit/a03dcc255a5f3d3f25051a5de25314d2ed085e29) pins both new writer candidates, including the native writer in both physical-mutation jobs. [Integration CI](https://github.com/componenta/file-writer/actions/runs/48891282657) and [physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48891282621) were pending when this checkpoint was recorded. No main merge or release.
 
+## Expanded write benchmarks and fused chunk budget candidate
+
+The [complete-progress integrated graph](https://github.com/componenta/file-writer/actions/runs/48891282657) passed all four PHP/OS jobs with 760 independent model steps and 59,743 exact checks per native width. Its [physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48891282621) completed both Linux and Windows phases: 445 + 21 kills, 466/506 (92.09% strict, including one invalid mutant), 39 survivors. The earlier reader-graph [mutation run](https://github.com/componenta/file-writer/actions/runs/48890217207) also passed with the same counts. These results belong to their exact native writer pins.
+
+OPcache-on median write latency deltas from the complete-progress graph, relative to the original sources:
+
+| Scenario | PHP 8.4 | PHP 8.5 |
+| --- | ---: | ---: |
+| native-write-64 | -0.45% | +0.92% |
+| psr-write-64 | +7.08% | +10.39% |
+| native-write-128k | -0.79% | +5.28% |
+| psr-write-128k | +2.70% | +0.83% |
+| native-write-chunks | +3.80% | +7.05% |
+| psr-write-chunks | +3.14% | +6.37% |
+| psr-short-write-4k | +11.07% | +16.07% |
+
+The short-read speedup was reproduced, but the complete-progress writer did not consistently reduce the remaining PSR partial-write overhead. Four isolated alternative loops were tested on PHP 8.4.24: separated continuation, lazy callable with uniform progress checks, eager callable, and direct static dispatch. One initial experimental continuation incorrectly accepted an over-reported count equal to the full input length but larger than the first bounded request; it was corrected before measurement and never published. All four corrected variants matched the current loop in 1,638 modeled cases, including exact request sequences, accepted bytes, false/invalid progress and error outcomes. Seven-round alternating synthetic benchmarks (two OPcache-on trials and one off) found no robust improvement over the existing loop. Eager binding was especially costly for complete 64-byte writes (+39.1% to +51.9%). None of these alternative loops was adopted.
+
+The PSR writer [`d8c757a`](https://github.com/componenta/stream-writer/commit/d8c757a0d9e48f750836b3b217f52bbfb00f56ff) adds a public-contract regression test rejecting a report greater than the actual offered string, even when it equals the full remaining input. The [expanded benchmark revision](https://github.com/componenta/file-writer/commit/92bde0c1e59280fa5d779114cb215a089b40f822) adds short writes at capacities of 1 and 1,024 bytes alongside the existing 31-byte scenario, and a 128 KiB workload with 1,024-byte capacity. Its [integration CI](https://github.com/componenta/file-writer/actions/runs/48892781317) passed all four jobs, with 25 scenarios per OPcache mode and the existing untimed byte/cursor assertions. No previous benchmark scenario was removed.
+
+| Partial-write scenario | PHP 8.4 | PHP 8.5 |
+| --- | ---: | ---: |
+| 4 KiB, 31-byte capacity | +14.97% | +12.72% |
+| 4 KiB, 1-byte capacity | +13.71% | +13.31% |
+| 4 KiB, 1,024-byte capacity | +17.72% | +20.13% |
+| 128 KiB, 1,024-byte capacity | +10.88% | +12.41% |
+
+These paired OPcache-on results show that the remaining short-write overhead is not specific to one transport capacity.
+
+The next isolated optimization targets chunk sequence accounting, not the adaptive partial-write loop. A synthetic PHP 8.4.24 comparison verified 1,008 combinations of limits (including null, zero, exact, and PHP_INT_MAX), empty and invalid chunks, transport failures, producer failures, accepted bytes and the producer's observations of write progress. The chosen variant initializes an integer remainder to the supplied limit or zero, uses it only when the original limit is non-null, and checks and debits a valid chunk together before invoking the transport. The local nine-round alternating benchmark of 32 chunks reduced synthetic sequence latency by 12.45% without a limit and 16.39% with a limit (OPcache on), or 13.24% and 19.64% (OPcache off). This measures accounting and a synthetic sink, not whole-package latency. The debit is unobservable if writing fails: no subsequent chunk is consumed and the local state is discarded. The original limit remains in the exception; unlimited input has no artificial cumulative bound. No user producer is advanced inside the native diagnostic scope.
+
+New exact candidate pins:
+
+- Native writer [`5d22c95`](https://github.com/componenta/resource-stream-writer/commit/5d22c956cc223447ebea0dc240370303c2268df7), [CI](https://github.com/componenta/resource-stream-writer/actions/runs/48893075683): 4/4 jobs, 21 tests / 66 assertions, PHPStan MAX, 95.3% coverage.
+- PSR writer [`bcf6eb6`](https://github.com/componenta/stream-writer/commit/bcf6eb60f3d0d4cd404414c6f6b1363c127fca05), [CI](https://github.com/componenta/stream-writer/actions/runs/48893125061): 4/4 jobs, 27 tests / 73 assertions, PHPStan MAX, 93.7% coverage. New regression tests confirm producer is not advanced after partial progress followed by failure, for unlimited, exact and maximum integer limits.
+- Integrated source [`4ce6976`](https://github.com/componenta/file-writer/commit/4ce697606a30df46c09f5b179df75aa48bdd4f2c): 27 benchmark scenarios, including bounded and unlimited native and PSR chunk writes, with all exact dependency pins updated. [Integrated CI](https://github.com/componenta/file-writer/actions/runs/48893246470) and [physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48893246575) are pending acceptance. Existing checks and thresholds are retained.
+
+The reader graph is unchanged. The partial-write problem remains open; no main merge or release.
+
