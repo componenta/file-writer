@@ -43,13 +43,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/hasher
-          ref: 73f05e9a10cfb1fc0b5a2653437e10c04136f643
+          ref: ac651cb6e83514389d18d274a19843a4bc18e9b1
           path: .integration-hasher
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: componenta/file-hasher
-          ref: 1a257c21f1f3fd4e3d6c96220d86a10ecb5b47c7
+          ref: f61ba3a8f0eacfbff79e1e29d72e7d445c98cf9d
           path: .integration-file-hasher
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -221,8 +221,8 @@ jobs:
           php integration/benchmark-stream-io.php 1 file-writes "$fixture_dir"
           test "$(git -C .baseline-hasher rev-parse HEAD)" = "fa7f59c6d2e87996a3f386469b804ac22f22aee1"
           test "$(git -C .baseline-file-hasher rev-parse HEAD)" = "e296db9ea87f0a641e7478f2e59400abc89c00bb"
-          test "$(git -C .integration-hasher rev-parse HEAD)" = "73f05e9a10cfb1fc0b5a2653437e10c04136f643"
-          test "$(git -C .integration-file-hasher rev-parse HEAD)" = "1a257c21f1f3fd4e3d6c96220d86a10ecb5b47c7"
+          test "$(git -C .integration-hasher rev-parse HEAD)" = "ac651cb6e83514389d18d274a19843a4bc18e9b1"
+          test "$(git -C .integration-file-hasher rev-parse HEAD)" = "f61ba3a8f0eacfbff79e1e29d72e7d445c98cf9d"
           test "$(git -C .previous-hasher rev-parse HEAD)" = "7886d2c2c1f85c3c119e7a98f406b0203a06bc41"
           test "$(git -C .previous-file-hasher rev-parse HEAD)" = "fbe9bc201fada50143ace455166339ddfda0e91f"
           php integration/benchmark-hash-consumers.php 0 "$fixture_dir"

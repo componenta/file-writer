@@ -37,7 +37,7 @@ if [[ "$mode" == all ]]; then
     configure file-reader 5a2e141a3a3f1945b3b2d106194a052ec6b1c7a9 1.1.0
     # Hash/iterator manifests do not currently publish a dev-main alias.
     # These are integration resolver versions, not release declarations.
-    configure hasher 73f05e9a10cfb1fc0b5a2653437e10c04136f643 1.0.2 absent
-    configure file-hasher 1a257c21f1f3fd4e3d6c96220d86a10ecb5b47c7 1.0.1 absent
+    configure hasher ac651cb6e83514389d18d274a19843a4bc18e9b1 1.0.2 absent
+    configure file-hasher f61ba3a8f0eacfbff79e1e29d72e7d445c98cf9d 1.0.1 absent
     configure stream-iterator f5dfeafdde3be6d90733e653edd00921b063e8b3 1.0.1 absent
 fi
