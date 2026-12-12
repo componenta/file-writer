@@ -513,3 +513,33 @@ Exact candidate pins:
 
 Integrated [`582aaee`](https://github.com/componenta/file-writer/commit/582aaeeab97ce1aca5967ae9a7afcb62ace823c7) selects the exact preceding native and PSR writer revisions for the previous benchmark variant, retaining the current reader and FileWriter sources. The original source variant remains unchanged. All 35 ordinary workloads and the separate tmpfs scope remain intact. [Integration CI](https://github.com/componenta/file-writer/actions/runs/48914673821) and [physical mutation](https://github.com/componenta/file-writer/actions/runs/48914673853) still require full verification. No main merge or release.
 
+## Verified direct write dispatch and transport-independent benchmark controls
+
+The [direct-dispatch integration run](https://github.com/componenta/file-writer/actions/runs/48914673821) completed all four PHP/OS jobs. Linux reports 208 passed tests, 987 assertions, 21 platform-dependent skips and PHPStan MAX success. Each Linux job emitted all 140 ordinary comparative benchmark records (35 workloads, two OPcache modes, two comparisons); fixture/statistics checks and the independent model (760 steps, 59,743 exact checks per native width) passed. The [physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48914673853) completed with 447 Linux kills, 21 additional Windows kills, 468/508 (92.13% strict), 39 survivors and one invalid mutant in the denominator. The mutation gate remains unchanged.
+
+Median same-round latency deltas with OPcache enabled:
+
+| Workload | PHP 8.4 vs previous | PHP 8.5 vs previous | PHP 8.4 vs original | PHP 8.5 vs original |
+| --- | ---: | ---: | ---: | ---: |
+| native-write-64 | -0.12% | -2.62% | -8.92% | -8.37% |
+| native-write-chunks | -2.45% | -3.82% | -12.76% | -11.88% |
+| native-write-chunks-unlimited | -2.35% | -2.62% | -12.50% | -11.64% |
+| psr-write-64 | -6.44% | -4.65% | +2.48% | +4.02% |
+| psr-write-chunks-64 | -2.25% | -3.12% | +8.44% | +12.90% |
+| psr-write-chunks | -5.40% | -4.66% | -0.24% | +1.90% |
+| psr-write-chunks-unlimited | -5.41% | -5.20% | +1.01% | +2.79% |
+| psr-short-write-4k (31 bytes) | -0.62% | -0.96% | +12.62% | +11.45% |
+| psr-short-write-4k-1 | -1.40% | -1.94% | +14.92% | +11.19% |
+| psr-short-write-4k-1024 | -9.07% | -9.57% | +6.86% | +6.58% |
+| psr-short-write-128k-1024 | +0.29% | +0.22% | +10.75% | +10.60% |
+| psr-short-write-chunks-31 | -0.63% | -0.69% | +12.90% | +10.50% |
+| psr-short-write-chunks-1024 | -9.62% | -9.42% | +6.49% | +5.80% |
+
+The direct-dispatch kernel is retained. All six same-round pairs favored it for PSR 64-byte writes, bounded PSR chunk sequences, and PSR partial writes and sequences with a 1,024-byte cap on both PHP versions with OPcache enabled. The native bounded chunk path improved on both versions. Small partial writes and the large partial-write scenario remain open; unchanged reader controls do not establish any reader speedup. The large-write timing ranges are mixed.
+
+Four additional alternatives were compared locally on PHP 8.4.24 against the direct-dispatch kernel: hoisted object detection, normalization of false native progress to zero, flattened progress validation, and normalized flattened validation. All four matched the reference in 504 modeled cases each (2,016 comparisons), including exact request sequences, bytes and exception outcomes. Ten rotated/reversed rounds were measured on memory-backed synthetic capped object transports and actual native memory resources, in both OPcache modes. No alternative provided a robust improvement across full and partial writes. For example, without OPcache the flattened candidate increased modeled 31-byte-capacity partial-write latency by 8.09%, and the 64-byte native workload by 12.74%. Several other timing ranges were very noisy. None is adopted; production algorithms remain unchanged.
+
+The native writer [`18af555`](https://github.com/componenta/resource-stream-writer/commit/18af55581336e147be311ac8ecd90e8caba0b39e) adds an actual Composer no-dev installation check to the existing matrix. Its [CI](https://github.com/componenta/resource-stream-writer/actions/runs/48916682861) passed all four configurations, including the native-only fixture that asserts the PSR-7 interface is unavailable, writes binary data, exercises a bounded producer, verifies accepted bytes, cursor, caller ownership, native exceptions and restored diagnostic handler. The PSR writer [`6211d2c`](https://github.com/componenta/stream-writer/commit/6211d2cc9364f739b754d5a11ca2f5930c5218ed) updates the exact native pin; [CI](https://github.com/componenta/stream-writer/actions/runs/48916736199) passed all four jobs. These are test/CI-only changes: runtime source files and runtime dependency requirements are unchanged.
+
+The [concrete transport benchmark revision](https://github.com/componenta/file-writer/commit/27516449e168641f1d7801d0e8fd916402c057f2) adds a concrete capped PSR-7 implementation to compare ordinary method dispatch against the existing FnStream closure-decorator workloads. The fixture delegates to the same underlying sink and enforces a positive per-write capacity; a separate fixture contract check verifies capacities, bytes and cursor. Six new workloads cover 4 KiB writes with caps 1/31/1,024, 128 KiB writes at 1,024, and 32-chunk sequences at 31/1,024. The original 35 scenarios remain (41 total). Exact candidate pins are updated; previous and original comparison sources remain unchanged. [Integration CI](https://github.com/componenta/file-writer/actions/runs/48916833185) and [physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48916833164) for the expanded verification revision are pending completion. No release or main merge.
+
