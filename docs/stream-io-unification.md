@@ -485,3 +485,31 @@ The [controlled-storage CI](https://github.com/componenta/file-writer/actions/ru
 
 All six OPcache-on in-place write pairs favor the cache on both PHP versions; all six pairs for all three workloads favor the candidate on PHP 8.5 in both OPcache modes. PHP 8.4 atomic and OPcache-off ranges cross zero, so those gains are less conclusive. The comparison isolates CPU and memory-backed filesystem overhead, not disk durability or production-storage latency. Retain the two stateless cached handlers as a correctness-verified candidate with reproducible improvement in the controlled short in-place writes. Final physical mutation acceptance for the changed FileWriter production source is still pending in [run 48912120243](https://github.com/componenta/file-writer/actions/runs/48912120243) and [run 48912627477](https://github.com/componenta/file-writer/actions/runs/48912627477). No additional production code changes, API changes, threshold reductions, main merge or release.
 
+## Verified FileWriter mutation gate and direct shared writer dispatch
+
+Both exact FileWriter diagnostic-cache physical mutation runs ([48912120243](https://github.com/componenta/file-writer/actions/runs/48912120243), [48912627477](https://github.com/componenta/file-writer/actions/runs/48912627477)) completed with the same result: 447 Linux kills, 21 additional Windows kills, 468/508 (92.13% strict), 39 survivors, one invalid mutation included in the denominator. The two additional generated mutations reflect the changed FileWriter source. Its controlled-storage speedup and quality gate are verified.
+
+The remaining PSR writer cost motivates direct dispatch in the existing shared adaptive request loop. Local PHP 8.4.24 experiments first compared the current loop, a compact for-loop, repeated static adapter calls and a direct-object control: 1,512 exact modeled comparisons passed. A second experiment compared the existing PSR-shaped adapter with two direct-dispatch variants: 1,008 modeled comparisons passed (14 input lengths, 18 progress/failure schedules, direct and bounded first requests, two variants). Exact requested strings, accepted bytes and exception type/message matched, including false, zero, negative and over-reported progress and thrown exceptions.
+
+Selected candidate retains the existing shared loop, request sizes, progress validation and exception translation, but directly invokes the validated PSR object's write method or native fwrite with the open-resource check. It removes the abstract writePart and partialWriter bridges and their concrete implementations. No new public contract or duplicated adaptive algorithm. The native package gains psr/http-message ^2.0 in require-dev only, to analyze the explicit internal resource|StreamInterface contract; runtime require remains PHP only. No PSR object or PSR dependency is required to use native resources.
+
+Local model median paired latency deltas versus the existing PSR-shaped adapter, on PHP 8.4.24 (five alternating rounds, a memory-stream-backed synthetic limited transport, including sink reset):
+
+| Model workload | OPcache ON | OPcache OFF |
+| --- | ---: | ---: |
+| Complete 64 bytes | -9.90% | -11.06% |
+| Complete 4 KiB | -10.89% | -11.00% |
+| Complete 128 KiB | -4.42% | -1.31% |
+| 4 KiB, 31-byte capacity | -6.41% | -6.17% |
+| 4 KiB, 1,024-byte capacity | -14.73% | -18.36% |
+| 128 KiB, 1,024-byte capacity | -1.68% | -2.49% |
+| 512 bytes, 1-byte capacity | -2.93% | -5.19% |
+
+A separate real native memory-resource model included the open-resource guard in both implementations and verified bytes/cursor after each timed batch. Seven alternating rounds showed direct native 64-byte writes -19.81%/-14.55% and 4 KiB -12.59%/-11.12% (OPcache ON/OFF). The direct 128 KiB result was -1.41%/-1.15%. Bounded 128 KiB without OPcache was essentially flat (+0.13%). These are model measurements, not exact package or Guzzle decorator benchmark results. Native metadata/diagnostic scopes are not included in this local microbenchmark.
+
+Exact candidate pins:
+- Native writer [`aa03a6a`](https://github.com/componenta/resource-stream-writer/commit/aa03a6a7224ff72d0f85a05d0f4b40ce4a817656), [CI](https://github.com/componenta/resource-stream-writer/actions/runs/48914494860): 4/4 jobs, 23 tests / 90 assertions, 95.0% source line coverage on Linux PHP 8.5, PHPStan MAX and existing mutation gate passed. Added a public-contract test for a resource closed by a producer, including stopped iteration and handler restoration.
+- PSR writer [`5a49cb2`](https://github.com/componenta/stream-writer/commit/5a49cb25cc07bb760485ec7028bc92bdc155395c), [CI](https://github.com/componenta/stream-writer/actions/runs/48914556459): 4/4 jobs, 28 tests / 78 assertions, 92.8% source line coverage, PHPStan MAX and existing mutation gate passed. Added a regression test for nested writes during partial progress to a separate destination.
+
+Integrated [`582aaee`](https://github.com/componenta/file-writer/commit/582aaeeab97ce1aca5967ae9a7afcb62ace823c7) selects the exact preceding native and PSR writer revisions for the previous benchmark variant, retaining the current reader and FileWriter sources. The original source variant remains unchanged. All 35 ordinary workloads and the separate tmpfs scope remain intact. [Integration CI](https://github.com/componenta/file-writer/actions/runs/48914673821) and [physical mutation](https://github.com/componenta/file-writer/actions/runs/48914673853) still require full verification. No main merge or release.
+
