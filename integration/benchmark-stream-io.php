@@ -31,7 +31,7 @@ function worker(string $variant, string $opcache): array
     $roots = array_map(static function (string $package) use ($root, $variant): string {
         $sourcePrefix = match (true) {
             $variant === 'baseline' => '.baseline-',
-            $variant === 'previous' && in_array($package, ['resource-stream-writer', 'stream-writer'], true) => '.previous-',
+            $variant === 'previous' && $package === 'stream-reader' => '.previous-',
             default => '.integration-',
         };
         return $root . '/' . $sourcePrefix . $package . '/src';
@@ -287,7 +287,7 @@ foreach ($samples['baseline'] as $name => $before) {
     ];
     // Keep BENCH and its existing fields for original-source comparisons.
     echo 'BENCH ', json_encode($metadata + benchmarkComparison($before, $after), JSON_THROW_ON_ERROR), PHP_EOL;
-    // The previous writer variant shares exactly the candidate reader sources.
+    // The previous variant differs only in the PSR reader source.
     echo 'BENCH_STEP ', json_encode(
         $metadata + benchmarkComparison($samples['previous'][$name] ?? [], $after),
         JSON_THROW_ON_ERROR,
