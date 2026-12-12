@@ -74,6 +74,27 @@ try {
     FileWriter::write($path, 'after transformation', FileWriteLock::ExclusiveNonBlocking);
     check(FileReader::read($path) === 'after transformation', 'Reader lock remained held after publication.');
 
+    if (PHP_OS_FAMILY !== 'Windows') {
+        FileWriter::writeAtomic($path, "ab\0cdefghijk");
+        $originalPrefix = FileReader::readAdaptivePrefix(
+            $path,
+            3,
+            8,
+            static function (string $probe) use ($path): bool {
+                check($probe === "ab\0", 'The probe must contain the initial bytes of the old file.');
+                FileWriter::writeAtomic($path, 'replacement');
+
+                return true;
+            },
+            FileReadLock::Shared,
+        );
+        check($originalPrefix === "ab\0cdefg", 'Adaptive reading must finish on the original file after publication.');
+        check(FileReader::read($path) === 'replacement', 'A new reader must see the atomically published bytes.');
+        echo "Adaptive reader retained the original file across FileWriter::writeAtomic().\n";
+    } else {
+        echo "Adaptive replacement case skipped on Windows because replacing an open file is not generally supported.\n";
+    }
+
     $binaryStream = Utils::streamFor();
     try {
         StreamWriter::writeChunks($binaryStream, $chunks, strlen($payload));
