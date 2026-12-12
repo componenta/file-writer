@@ -375,3 +375,36 @@ The corrected fixture passed all 22 tests, but PHPStan rejected the inferred mix
 
 Final native candidate [`6e36652`](https://github.com/componenta/resource-stream-writer/commit/6e3665217efd9d0cf1e5dc89c1d3fa30b36d413b) passed [CI](https://github.com/componenta/resource-stream-writer/actions/runs/48907999316) on all four PHP/OS configurations: 22 tests / 84 assertions, PHPStan MAX, 95.2% coverage on Linux PHP 8.5. Final PSR writer dependency-only pin [`2a4e859`](https://github.com/componenta/stream-writer/commit/2a4e8599d36457b4a65366e8c7a5a64be78ac17d) and integrated candidate [`6bad23c`](https://github.com/componenta/file-writer/commit/6bad23c03676f8f5ddd35596b2bf44e0a3ee5faa) replace the interim pins above. [PSR CI](https://github.com/componenta/stream-writer/actions/runs/48908105507), [integrated CI](https://github.com/componenta/file-writer/actions/runs/48908151413) and [physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48908151540) still require full verification. No main merge or release.
 
+## Verified native write diagnostic cache and native read diagnostic candidate
+
+The [typed diagnostic cache integrated run](https://github.com/componenta/file-writer/actions/runs/48908151413) passed all four PHP/OS jobs. The strengthened benchmark fixture/statistics checks and the independent model (760 steps, 59,743 exact checks per native width) passed. The [PSR writer dependency-only CI](https://github.com/componenta/stream-writer/actions/runs/48908105507) also passed. Median same-round changes for the native writer relative to the preceding exact native writer graph:
+
+| Scenario | PHP 8.4 ON | PHP 8.5 ON | PHP 8.4 OFF | PHP 8.5 OFF |
+| --- | ---: | ---: | ---: | ---: |
+| native-write-64 | -5.78% | -6.81% | -3.17% | -7.28% |
+| native-write-128k | -1.92% | -3.94% | +0.21% | -0.13% |
+| native-write-chunks | -15.00% | -11.13% | -10.66% | -10.74% |
+| native-write-chunks-unlimited | -13.81% | -12.79% | -11.97% | -10.59% |
+
+All six same-round comparisons favor the cached handler for small native writes and both chunk scenarios on both PHP versions, with and without OPcache. Large writes have less stable measurements. Against original sources with OPcache enabled, native writes of 64 bytes are -3.68%/-7.20%, 128 KiB -2.67%/-4.38%, bounded chunks -8.78%/-8.66%, unlimited chunks -8.64%/-6.08% (PHP 8.4/8.5). Retain the native write cache. The preceding [PSR-read graph physical mutation](https://github.com/componenta/file-writer/actions/runs/48906007113) passed 466/506 (92.09% strict). The current native writer [physical mutation](https://github.com/componenta/file-writer/actions/runs/48908151540) still awaits full cross-platform verification at this checkpoint.
+
+PSR short writes remain slower than the original implementation: +6.82%/+12.23% at 31-byte capacity and +15.42%/+17.57% at 1,024-byte capacity with OPcache. A local PHP 8.4.24 synthetic transport experiment compared four alternative shared-loop implementations with the current loop, checking 1,680 modeled cases for request sequence, accepted bytes, count and error outcome. All matched. Simplifying progress/growth checks showed mixed gains; direct static transport dispatch was slower for repeated small partial writes. A direct object method variant reduced synthetic median latency for several workloads (64-byte complete -11.13%, 4 KiB complete -7.66%, 4 KiB/1,024-byte capacity -25.96%, 128 KiB/1,024-byte capacity -10.85%), but integrating that form would require reconsidering the current transport abstraction and measuring its native-side costs. No new writer loop, dependency, duplicate algorithm or public interface is adopted from this experiment. These are isolated synthetic sink timings, not package measurements.
+
+The next isolated candidate applies the same cached stateless diagnostic strategy to native reads, metadata inspection and positioning. Local PHP 8.4.24 experiments with actual memory-stream resources compared the existing fresh first-class callable and a typed nullable cached Closure property. In each OPcache mode 48 combinations of payload lengths, positions, preserve/consume policies and caller handlers matched in output, final cursor and restored handler identity. Nine alternating benchmark rounds per workload showed the following median same-round latency changes:
+
+| Workload | OPcache ON | OPcache OFF |
+| --- | ---: | ---: |
+| 64-byte preserved prefix model | -25.14% | -23.29% |
+| 64-byte consuming prefix model | -17.42% | -17.43% |
+| 4 KiB preserved prefix model | -25.03% | -24.69% |
+| 64 KiB preserved prefix model | -10.55% | -11.15% |
+
+The isolated model includes real metadata, tell, seek, read and scoped handler installation/restoration, but does not execute the full library. The actual candidate changes only handler allocation at the four existing scope entry sites. Each install still has its original finally-based restore; warning translation, open-resource checks, generator ownership, cursor lifecycle and capability checks are unchanged. Added contract tests for successive distinct caller handlers across prefix/range/tail, complete-read-limit failure and abandoned lazy iteration. Existing fiber and nested fault tests remain.
+
+Exact new reader pins:
+- Native reader [`1f653aa`](https://github.com/componenta/resource-stream-reader/commit/1f653aa1b80e7b675a6b8d56e904e38f1307df94), [CI](https://github.com/componenta/resource-stream-reader/actions/runs/48909305669).
+- PSR reader dependency-only pin [`f087acc`](https://github.com/componenta/stream-reader/commit/f087acc1d7bdb006f043151c6734d9d37a646f4c), [CI](https://github.com/componenta/stream-reader/actions/runs/48909347435).
+- FileReader dependency-only pin [`9aa6621`](https://github.com/componenta/file-reader/commit/9aa6621554b2465b3fdd60347805e536224be972), [CI](https://github.com/componenta/file-reader/actions/runs/48909352670).
+
+Integrated candidate [`d095909`](https://github.com/componenta/file-writer/commit/d095909c6ae4f2f45c5e8902c4c8b26af4790711) compares the new native reader with its exact previous revision `0359d9cdafd9cbb074f0499496f1dfb3f29b2b15`, with all other candidate production sources identical. [Integration CI](https://github.com/componenta/file-writer/actions/runs/48909397536) and [physical mutation](https://github.com/componenta/file-writer/actions/runs/48909397598) were not yet complete when checked. No quality gates weakened. No main merge or release.
+
