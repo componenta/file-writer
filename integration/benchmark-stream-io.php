@@ -90,6 +90,9 @@ function worker(string $variant, string $opcache): array
     $shortLarge = FnStream::decorate($shortLargeInner, [
         'write' => static fn (string $bytes): int => $shortLargeInner->write(substr($bytes, 0, 1024)),
     ]);
+    $shortLargeNarrow = FnStream::decorate($shortLargeInner, [
+        'write' => static fn (string $bytes): int => $shortLargeInner->write(substr($bytes, 0, 31)),
+    ]);
     $file = tempnam(sys_get_temp_dir(), 'io-bench-in-');
     $out = tempnam(sys_get_temp_dir(), 'io-bench-out-');
     ensure(is_resource($native) && is_resource($nativeOut) && is_string($file) && is_string($out), 'Cannot create local benchmark fixtures');
@@ -139,6 +142,16 @@ function worker(string $variant, string $opcache): array
                 StreamWriter::write($psrOut, $payload);
                 return $psrOut->tell();
             }, strlen($payload), 1500],
+            'native-write-chunks-64' => [static function () use ($nativeOut, $small): int {
+                rewind($nativeOut);
+                ResourceStreamWriter::writeChunks($nativeOut, [$small], 64);
+                return ftell($nativeOut);
+            }, 64, 20000],
+            'psr-write-chunks-64' => [static function () use ($psrOut, $small): int {
+                $psrOut->rewind();
+                StreamWriter::writeChunks($psrOut, [$small], 64);
+                return $psrOut->tell();
+            }, 64, 20000],
             'native-write-chunks' => [static function () use ($nativeOut, $chunks, $payload): int {
                 rewind($nativeOut);
                 ResourceStreamWriter::writeChunks($nativeOut, $chunks, strlen($payload));
@@ -179,6 +192,26 @@ function worker(string $variant, string $opcache): array
                 StreamWriter::write($shortLarge, $payload);
                 return $shortLargeInner->tell();
             }, strlen($payload), 300],
+            'psr-short-write-chunks-31' => [static function () use ($shortLargeInner, $shortLargeNarrow, $chunks, $payload): int {
+                $shortLargeInner->rewind();
+                StreamWriter::writeChunks($shortLargeNarrow, $chunks, strlen($payload));
+                return $shortLargeInner->tell();
+            }, strlen($payload), 50],
+            'psr-short-write-chunks-31-unlimited' => [static function () use ($shortLargeInner, $shortLargeNarrow, $chunks, $payload): int {
+                $shortLargeInner->rewind();
+                StreamWriter::writeChunks($shortLargeNarrow, $chunks);
+                return $shortLargeInner->tell();
+            }, strlen($payload), 50],
+            'psr-short-write-chunks-1024' => [static function () use ($shortLargeInner, $shortLarge, $chunks, $payload): int {
+                $shortLargeInner->rewind();
+                StreamWriter::writeChunks($shortLarge, $chunks, strlen($payload));
+                return $shortLargeInner->tell();
+            }, strlen($payload), 300],
+            'psr-short-write-chunks-1024-unlimited' => [static function () use ($shortLargeInner, $shortLarge, $chunks, $payload): int {
+                $shortLargeInner->rewind();
+                StreamWriter::writeChunks($shortLarge, $chunks);
+                return $shortLargeInner->tell();
+            }, strlen($payload), 300],
             'file-write-64' => [static function () use ($out, $small): int {
                 FileWriter::write($out, $small);
                 return 64;
@@ -197,15 +230,21 @@ function worker(string $variant, string $opcache): array
                 str_starts_with($name, 'native-write') => $nativeOut,
                 str_starts_with($name, 'psr-write') => $psrOutHandle,
                 str_starts_with($name, 'psr-short-write-4k') => $shortHandle,
-                $name === 'psr-short-write-128k-1024' => $shortLargeHandle,
+                $name === 'psr-short-write-128k-1024',
+                str_starts_with($name, 'psr-short-write-chunks-') => $shortLargeHandle,
                 $name === 'file-write-64' => $out,
                 default => null,
             };
             $expectedOutput = match (true) {
-                str_ends_with($name, 'write-64') => $small,
+                str_ends_with($name, 'write-64'),
+                str_ends_with($name, 'write-chunks-64') => $small,
                 str_starts_with($name, 'psr-short-write-4k') => $chunks[0],
                 default => $payload,
             };
+            if (str_contains($name, 'write-')) {
+                ensure($target !== null, 'Missing write verification target: ' . $name);
+                ensure(strlen($expectedOutput) === $expected, 'Incorrect expected output length: ' . $name);
+            }
             if ($target !== null) {
                 benchmarkSeedOutput($target, $expectedOutput);
             }
