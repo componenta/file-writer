@@ -13,31 +13,31 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/resource-stream-reader
-          ref: 1f653aa1b80e7b675a6b8d56e904e38f1307df94
+          ref: 0d91ec43d9d1030e4f7df493063523384b8c765f
           path: .integration-resource-stream-reader
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: componenta/resource-stream-writer
-          ref: 18af55581336e147be311ac8ecd90e8caba0b39e
+          ref: 26ac81af0beb15dc3de914cf0bd6f9780214217d
           path: .integration-resource-stream-writer
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: componenta/stream-reader
-          ref: f087acc1d7bdb006f043151c6734d9d37a646f4c
+          ref: b6a342efc8f96ede7019d1bb1de71e56bbcf4d1e
           path: .integration-stream-reader
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: componenta/stream-writer
-          ref: 6211d2cc9364f739b754d5a11ca2f5930c5218ed
+          ref: 413e72a8dba3d2242a5b4e1c3cf784cfc58662da
           path: .integration-stream-writer
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: componenta/file-reader
-          ref: 9aa6621554b2465b3fdd60347805e536224be972
+          ref: bec69db2ad8ca4167c0deaa681911a42772a8afe
           path: .integration-file-reader
           persist-credentials: false
       - uses: shivammathur/setup-php@v2

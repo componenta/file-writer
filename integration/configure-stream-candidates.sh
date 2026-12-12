@@ -14,10 +14,10 @@ configure() {
         "$(printf '{"type":"path","url":"%s","options":{"symlink":false,"versions":{"componenta/%s":"%s"}}}' "$directory" "$package" "$version")"
 }
 
-configure resource-stream-writer 18af55581336e147be311ac8ecd90e8caba0b39e 1.1.0
+configure resource-stream-writer 26ac81af0beb15dc3de914cf0bd6f9780214217d 1.1.0
 if [[ "$mode" == all ]]; then
-    configure resource-stream-reader 1f653aa1b80e7b675a6b8d56e904e38f1307df94 2.0.0
-    configure stream-reader f087acc1d7bdb006f043151c6734d9d37a646f4c 1.2.0
-    configure stream-writer 6211d2cc9364f739b754d5a11ca2f5930c5218ed 1.1.0
-    configure file-reader 9aa6621554b2465b3fdd60347805e536224be972 1.1.0
+    configure resource-stream-reader 0d91ec43d9d1030e4f7df493063523384b8c765f 2.0.0
+    configure stream-reader b6a342efc8f96ede7019d1bb1de71e56bbcf4d1e 1.2.0
+    configure stream-writer 413e72a8dba3d2242a5b4e1c3cf784cfc58662da 1.1.0
+    configure file-reader bec69db2ad8ca4167c0deaa681911a42772a8afe 1.1.0
 fi
