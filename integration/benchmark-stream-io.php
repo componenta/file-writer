@@ -31,13 +31,13 @@ function worker(string $variant, string $opcache, string $scope, string $directo
     $roots = array_map(static function (string $package) use ($root, $variant): string {
         $sourcePrefix = match (true) {
             $variant === 'baseline' => '.baseline-',
+            $variant === 'previous' && in_array($package, ['resource-stream-writer', 'stream-writer'], true) => '.previous-',
             default => '.integration-',
         };
         return $root . '/' . $sourcePrefix . $package . '/src';
     }, $packages);
     $roots[] = $root . match ($variant) {
         'baseline' => '/.baseline-file-writer/src',
-        'previous' => '/.previous-file-writer/src',
         default => '/src',
     };
     foreach ($roots as $path) {
@@ -345,7 +345,7 @@ foreach ($samples['baseline'] as $name => $before) {
     ];
     // Keep BENCH and its existing fields for original-source comparisons.
     echo $record . ' ', json_encode($metadata + benchmarkComparison($before, $after), JSON_THROW_ON_ERROR), PHP_EOL;
-    // The previous variant differs only in the FileWriter source.
+    // The previous variant differs only in the two coordinated writer sources.
     echo $record . '_STEP ', json_encode(
         $metadata + benchmarkComparison($samples['previous'][$name] ?? [], $after),
         JSON_THROW_ON_ERROR,
