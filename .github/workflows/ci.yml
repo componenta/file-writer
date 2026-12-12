@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/stream-reader
-          ref: b71f3a795d152fb0f1fa41755b7be7a0718c7a9c
+          ref: adc878d1dc96eb66a1f5f772d2d201f1ae79a00a
           path: .integration-stream-reader
           persist-credentials: false
       - uses: actions/checkout@v4
