@@ -31,12 +31,15 @@ function worker(string $variant, string $opcache): array
     $roots = array_map(static function (string $package) use ($root, $variant): string {
         $sourcePrefix = match (true) {
             $variant === 'baseline' => '.baseline-',
-            $variant === 'previous' && $package === 'resource-stream-reader' => '.previous-',
             default => '.integration-',
         };
         return $root . '/' . $sourcePrefix . $package . '/src';
     }, $packages);
-    $roots[] = $root . '/src'; // FileWriter production source is unchanged.
+    $roots[] = $root . match ($variant) {
+        'baseline' => '/.baseline-file-writer/src',
+        'previous' => '/.previous-file-writer/src',
+        default => '/src',
+    };
     foreach ($roots as $path) {
         ensure(is_dir($path), 'Missing exact source checkout: ' . $path);
     }
@@ -216,6 +219,14 @@ function worker(string $variant, string $opcache): array
                 FileWriter::write($out, $small);
                 return 64;
             }, 64, 1000],
+            'file-write-4k' => [static function () use ($out, $chunks): int {
+                FileWriter::write($out, $chunks[0]);
+                return 4096;
+            }, 4096, 300],
+            'file-atomic-write-64' => [static function () use ($out, $small): int {
+                FileWriter::writeAtomic($out, $small);
+                return 64;
+            }, 64, 300],
         ];
 
         $times = [];
@@ -232,13 +243,15 @@ function worker(string $variant, string $opcache): array
                 str_starts_with($name, 'psr-short-write-4k') => $shortHandle,
                 $name === 'psr-short-write-128k-1024',
                 str_starts_with($name, 'psr-short-write-chunks-') => $shortLargeHandle,
-                $name === 'file-write-64' => $out,
+                str_starts_with($name, 'file-write-'),
+                str_starts_with($name, 'file-atomic-write-') => $out,
                 default => null,
             };
             $expectedOutput = match (true) {
                 str_ends_with($name, 'write-64'),
                 str_ends_with($name, 'write-chunks-64') => $small,
-                str_starts_with($name, 'psr-short-write-4k') => $chunks[0],
+                str_starts_with($name, 'psr-short-write-4k'),
+                $name === 'file-write-4k' => $chunks[0],
                 default => $payload,
             };
             if (str_contains($name, 'write-')) {
@@ -326,7 +339,7 @@ foreach ($samples['baseline'] as $name => $before) {
     ];
     // Keep BENCH and its existing fields for original-source comparisons.
     echo 'BENCH ', json_encode($metadata + benchmarkComparison($before, $after), JSON_THROW_ON_ERROR), PHP_EOL;
-    // The previous variant differs only in the native reader source.
+    // The previous variant differs only in the FileWriter source.
     echo 'BENCH_STEP ', json_encode(
         $metadata + benchmarkComparison($samples['previous'][$name] ?? [], $after),
         JSON_THROW_ON_ERROR,

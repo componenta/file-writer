@@ -211,6 +211,61 @@ it('restores the previous error handler before invoking user iterators', functio
     }
 });
 
+it('restores each current application handler across repeated publications and failures', function (): void {
+    $probe = static fn (): bool => true;
+    $handlers = [static fn (): bool => true, static fn (): bool => false];
+    foreach ($handlers as $index => $handler) {
+        $path = $this->directory . '/data-' . $index;
+        $nested = $this->directory . '/nested-' . $index;
+        $assertHandler = static function () use ($handler, $probe): void {
+            $previous = set_error_handler($probe);
+            restore_error_handler();
+            expect($previous)->toBe($handler);
+        };
+        set_error_handler($handler);
+        try {
+            FileWriter::create($path, (static function () use ($nested, $assertHandler): Generator {
+                $assertHandler();
+                yield 'a';
+                $assertHandler();
+                FileWriter::write($nested, 'nested');
+                $assertHandler();
+                yield 'b';
+            })());
+            $assertHandler();
+            expect(file_get_contents($path))->toBe('ab')
+                ->and(file_get_contents($nested))->toBe('nested');
+
+            expect(fn () => FileWriter::create($path, 'wrong'))
+                ->toThrow(\Componenta\Stdlib\Exception\FileWriteDestinationExistsException::class);
+            $assertHandler();
+            expect(file_get_contents($path))->toBe('ab');
+
+            $cause = new LogicException('Producer failed.');
+            try {
+                FileWriter::writeAtomic($path, (static function () use ($cause, $assertHandler): Generator {
+                    $assertHandler();
+                    yield 'wrong';
+                    $assertHandler();
+                    throw $cause;
+                })());
+                $this->fail('Expected producer failure.');
+            } catch (LogicException $error) {
+                expect($error)->toBe($cause);
+            }
+            $assertHandler();
+            expect(file_get_contents($path))->toBe('ab');
+            expect(glob($this->directory . '/.componenta-write-*'))->toBe([]);
+
+            FileWriter::writeAtomic($path, 'published');
+            $assertHandler();
+            expect(file_get_contents($path))->toBe('published');
+        } finally {
+            restore_error_handler();
+        }
+    }
+});
+
 it('validates option invariants at construction', function (array $args): void {
     expect(fn () => new FileWriteOptions(...$args))->toThrow(InvalidArgumentException::class);
 })->with([[['maxBytes' => -1]], [['permissions' => 01000]], [['directoryPermissions' => -1]]]);

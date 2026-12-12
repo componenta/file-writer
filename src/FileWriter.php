@@ -21,6 +21,12 @@ use Throwable;
 /** Complete writes to caller-authorized local regular files. */
 final class FileWriter
 {
+    /** @var (\Closure(int, string, string, int): never)|null */
+    private static ?\Closure $warningHandler = null;
+
+    /** @var (\Closure(): bool)|null */
+    private static ?\Closure $ignoredDiagnosticHandler = null;
+
     private function __construct() {}
 
     /**
@@ -650,7 +656,7 @@ final class FileWriter
         clearstatcache(true, $path);
         // Missing and inaccessible paths may both produce a warning. Exclusive
         // creation/opening remains authoritative; never guess the reason.
-        set_error_handler(static fn (): bool => true, E_WARNING | E_NOTICE);
+        set_error_handler(self::$ignoredDiagnosticHandler ??= static fn (): bool => true, E_WARNING | E_NOTICE);
         try {
             $stat = lstat($path);
         } finally {
@@ -762,7 +768,7 @@ final class FileWriter
     private static function native(callable $operation, string $message): mixed
     {
         set_error_handler(
-            static function (int $severity, string $error, string $file, int $line): never {
+            self::$warningHandler ??= static function (int $severity, string $error, string $file, int $line): never {
                 throw new ErrorException($error, 0, $severity, $file, $line);
             },
             E_WARNING | E_NOTICE,
