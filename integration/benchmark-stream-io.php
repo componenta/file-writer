@@ -26,6 +26,7 @@ function worker(string $variant, string $opcache, string $scope, string $directo
 {
     $root = dirname(__DIR__);
     require $root . '/vendor/autoload.php';
+    require __DIR__ . '/benchmark-capped-stream.php';
     $prefix = 'Componenta\\Stdlib\\';
     $packages = ['resource-stream-reader', 'resource-stream-writer', 'stream-reader', 'stream-writer', 'file-reader'];
     $roots = array_map(static function (string $package) use ($root, $variant): string {
@@ -96,6 +97,13 @@ function worker(string $variant, string $opcache, string $scope, string $directo
     $shortLargeNarrow = FnStream::decorate($shortLargeInner, [
         'write' => static fn (string $bytes): int => $shortLargeInner->write(substr($bytes, 0, 31)),
     ]);
+    // A concrete PSR implementation provides a control without FnStream's
+    // closure-based dispatch; both fixtures use the same underlying sink.
+    $concreteOne = new BenchmarkCappedStream($shortInner, 1);
+    $concreteNarrow = new BenchmarkCappedStream($shortInner, 31);
+    $concreteWide = new BenchmarkCappedStream($shortInner, 1024);
+    $concreteLargeNarrow = new BenchmarkCappedStream($shortLargeInner, 31);
+    $concreteLargeWide = new BenchmarkCappedStream($shortLargeInner, 1024);
     $file = benchmarkTempFile($directory, 'io-bench-in-');
     $out = benchmarkTempFile($directory, 'io-bench-out-');
     ensure(is_resource($native) && is_resource($nativeOut) && is_string($file) && is_string($out), 'Cannot create local benchmark fixtures');
@@ -215,6 +223,36 @@ function worker(string $variant, string $opcache, string $scope, string $directo
                 StreamWriter::writeChunks($shortLarge, $chunks);
                 return $shortLargeInner->tell();
             }, strlen($payload), 300],
+            'psr-concrete-short-write-4k-1' => [static function () use ($concreteOne, $chunks): int {
+                $concreteOne->rewind();
+                StreamWriter::write($concreteOne, $chunks[0]);
+                return $concreteOne->tell();
+            }, 4096, 50],
+            'psr-concrete-short-write-4k-31' => [static function () use ($concreteNarrow, $chunks): int {
+                $concreteNarrow->rewind();
+                StreamWriter::write($concreteNarrow, $chunks[0]);
+                return $concreteNarrow->tell();
+            }, 4096, 500],
+            'psr-concrete-short-write-4k-1024' => [static function () use ($concreteWide, $chunks): int {
+                $concreteWide->rewind();
+                StreamWriter::write($concreteWide, $chunks[0]);
+                return $concreteWide->tell();
+            }, 4096, 2000],
+            'psr-concrete-short-write-128k-1024' => [static function () use ($concreteLargeWide, $payload): int {
+                $concreteLargeWide->rewind();
+                StreamWriter::write($concreteLargeWide, $payload);
+                return $concreteLargeWide->tell();
+            }, strlen($payload), 300],
+            'psr-concrete-short-write-chunks-31' => [static function () use ($concreteLargeNarrow, $chunks, $payload): int {
+                $concreteLargeNarrow->rewind();
+                StreamWriter::writeChunks($concreteLargeNarrow, $chunks, strlen($payload));
+                return $concreteLargeNarrow->tell();
+            }, strlen($payload), 50],
+            'psr-concrete-short-write-chunks-1024' => [static function () use ($concreteLargeWide, $chunks, $payload): int {
+                $concreteLargeWide->rewind();
+                StreamWriter::writeChunks($concreteLargeWide, $chunks, strlen($payload));
+                return $concreteLargeWide->tell();
+            }, strlen($payload), 300],
             'file-write-64' => [static function () use ($out, $small): int {
                 FileWriter::write($out, $small);
                 return 64;
@@ -241,9 +279,12 @@ function worker(string $variant, string $opcache, string $scope, string $directo
             $target = match (true) {
                 str_starts_with($name, 'native-write') => $nativeOut,
                 str_starts_with($name, 'psr-write') => $psrOutHandle,
-                str_starts_with($name, 'psr-short-write-4k') => $shortHandle,
+                str_starts_with($name, 'psr-short-write-4k'),
+                str_starts_with($name, 'psr-concrete-short-write-4k') => $shortHandle,
                 $name === 'psr-short-write-128k-1024',
-                str_starts_with($name, 'psr-short-write-chunks-') => $shortLargeHandle,
+                str_starts_with($name, 'psr-short-write-chunks-'),
+                $name === 'psr-concrete-short-write-128k-1024',
+                str_starts_with($name, 'psr-concrete-short-write-chunks-') => $shortLargeHandle,
                 str_starts_with($name, 'file-write-'),
                 str_starts_with($name, 'file-atomic-write-') => $out,
                 default => null,
@@ -252,6 +293,7 @@ function worker(string $variant, string $opcache, string $scope, string $directo
                 str_ends_with($name, 'write-64'),
                 str_ends_with($name, 'write-chunks-64') => $small,
                 str_starts_with($name, 'psr-short-write-4k'),
+                str_starts_with($name, 'psr-concrete-short-write-4k'),
                 $name === 'file-write-4k' => $chunks[0],
                 default => $payload,
             };
