@@ -408,3 +408,40 @@ Exact new reader pins:
 
 Integrated candidate [`d095909`](https://github.com/componenta/file-writer/commit/d095909c6ae4f2f45c5e8902c4c8b26af4790711) compares the new native reader with its exact previous revision `0359d9cdafd9cbb074f0499496f1dfb3f29b2b15`, with all other candidate production sources identical. [Integration CI](https://github.com/componenta/file-writer/actions/runs/48909397536) and [physical mutation](https://github.com/componenta/file-writer/actions/runs/48909397598) were not yet complete when checked. No quality gates weakened. No main merge or release.
 
+## Verified native read cache and remaining PSR write costs
+
+The [native reader handler-cache integrated run](https://github.com/componenta/file-writer/actions/runs/48909397536) passed all four PHP/OS jobs with 760 independent model steps and 59,743 exact checks per native width. The native reader, PSR reader and FileReader matrices passed all 12 jobs: 48, 161 and 203 tests respectively. Median same-round latency changes relative to the preceding exact native reader, with OPcache enabled:
+
+| Scenario | PHP 8.4 | PHP 8.5 |
+| --- | ---: | ---: |
+| native-prefix-64-auto | -9.53% | -10.22% |
+| native-prefix-64-consume | -5.33% | -6.33% |
+| native-read-128k | -4.56% | -3.56% |
+| native-chunks-4k | -3.79% | -3.34% |
+| native-tail-64 | -9.29% | -11.70% |
+| file-prefix-64 | -1.15% | -1.73% |
+| file-tail-64 | -1.82% | -2.33% |
+
+The corresponding OPcache-off native prefix, range-independent chunk, complete-read and tail workloads also improved. Retain the cache. Native line timings were mixed; no meaningful line speedup is established. The comparison measures exact library revisions; the unchanged PSR and writer paths remain negative controls.
+
+The [typed native writer physical mutation run](https://github.com/componenta/file-writer/actions/runs/48908151540) reported 467/506 (92.29% strict), with 445 Linux kills and 22 Windows additions. A [repeat on the identical FileWriter and native writer production sources](https://github.com/componenta/file-writer/actions/runs/48909397598) reported 466/506 (92.09%), with 21 Windows additions. Both passed the unchanged 90% gate. Do not count the extra kill as a stable increase. The sole difference in the Windows survivor logs is IncrementInteger at FileWriter.php:404, changing the private staging-mode comparison from 0o600 to decimal 385 (0o601). The guarded protect operation does not apply chmod on Windows, so a Windows-only kill of this mutation is not reliable evidence of testing its permission contract. The exact incidental failure is not established by the survivor logs.
+
+The next isolated local PHP 8.4.24 experiment explored moving the exception boundary outside the write loop, simplifying request growth, a separately bound continuation and explicit remaining-size accounting. All 1,680 modeled cases matched the current algorithm in request sequence, output, progress and error outcome. Repeated nine-round synthetic comparisons with OPcache enabled and disabled showed mixed results. The separate continuation duplicates control logic and did not provide a robust improvement across full and partial writes. None of these alternatives was adopted.
+
+Two additional synthetic sequence experiments compared eager binding once per sequence and retaining the lazily bound continuation between chunks. Each matched 1,568 array-based combinations of chunk values, limits, transport capacities and failure outcomes. For sequences of 32 chunks of 4 KiB with a 1,024-byte transport cap, lazy reuse reduced median synthetic latency by 12.63% (unlimited) and 12.20% (bounded) with OPcache, and 9.78% / 8.53% without it. However, the one-chunk complete-write case regressed by 4.54–7.30% with OPcache and 18.41–21.07% without it. Eager binding also regressed ordinary single-chunk writes by approximately 20% in the OPcache-on model. Neither change is adopted. These are diagnostic synthetic sink measurements, not package performance claims.
+
+The [expanded benchmark revision](https://github.com/componenta/file-writer/commit/df0900984295e33e1687f4128362b0b53d4c0999) adds six workloads without removing the existing 27: one 64-byte chunk for each transport, and bounded/unlimited PSR sequences of 32 distinct 4 KiB chunks with 31-byte and 1,024-byte transport capacities. Every write scenario must have an explicit verification target and matching expected output length. The [four-job integration run](https://github.com/componenta/file-writer/actions/runs/48910830802) passed with 33 scenarios per OPcache mode and 264 comparison records across both PHP versions. Median paired deltas versus original sources with OPcache enabled:
+
+| Scenario | PHP 8.4 | PHP 8.5 |
+| --- | ---: | ---: |
+| native-write-chunks-64 | -9.31% | -3.56% |
+| psr-write-chunks-64 | +16.39% | +14.89% |
+| psr-short-write-chunks-31 | +7.67% | +15.26% |
+| psr-short-write-chunks-31-unlimited | +7.69% | +15.63% |
+| psr-short-write-chunks-1024 | +16.35% | +16.28% |
+| psr-short-write-chunks-1024-unlimited | +17.60% | +16.56% |
+
+The short-sequence overhead is confirmed; ordinary single-chunk PSR writes are also a relevant acceptance workload. No new writer loop or transport dependency is introduced.
+
+The [publication-mode regression revision](https://github.com/componenta/file-writer/commit/5ae5d2836d10b8ad29d170e49379a1dca5065765) adds nine public-contract POSIX cases for create, writeAtomic and replaceAtomic with modes 0577, 0600 and 0601, using an isolated private directory and checking exact mode and binary output. Both adjacent modes exercise the actual final-mode contract that the decrement/increment guard mutations can violate on POSIX. Windows skips these POSIX-only cases rather than claiming chmod coverage there. [CI](https://github.com/componenta/file-writer/actions/runs/48911110873) and [physical mutation](https://github.com/componenta/file-writer/actions/runs/48911110871) require full verification. No production code, existing quality threshold, or release changed in these two revisions. No main merge or publication.
+
