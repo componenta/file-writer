@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/resource-stream-writer
-          ref: 1ada2ca0033c7fc21b23cd0ebdabc0d10e18b77c
+          ref: 02fb20fd89888d9be72239afe244cdbe27964c59
           path: .integration-resource-stream-writer
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/stream-writer
-          ref: f56c8108eb055e952cd8897bff4e7b0a716f2388
+          ref: a7aeb01c14bdabc367400a0deb2eda320789e89d
           path: .integration-stream-writer
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -120,14 +120,14 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         with:
           repository: componenta/resource-stream-writer
-          ref: 26ac81af0beb15dc3de914cf0bd6f9780214217d
+          ref: 1ada2ca0033c7fc21b23cd0ebdabc0d10e18b77c
           path: .previous-resource-stream-writer
           persist-credentials: false
       - uses: actions/checkout@v4
         if: matrix.os == 'ubuntu-latest'
         with:
           repository: componenta/stream-writer
-          ref: 413e72a8dba3d2242a5b4e1c3cf784cfc58662da
+          ref: f56c8108eb055e952cd8897bff4e7b0a716f2388
           path: .previous-stream-writer
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -155,8 +155,8 @@ jobs:
           test "$(git -C .baseline-stream-reader rev-parse HEAD)" = "c45949ee1b663a337bfa6dddd4421920b72ef69b"
           test "$(git -C .baseline-stream-writer rev-parse HEAD)" = "9c560ecc360329644c3fa2de5bfa07e9ab82978b"
           test "$(git -C .baseline-file-reader rev-parse HEAD)" = "b96dba6e070b05315bf38f662f4a7d0869673474"
-          test "$(git -C .previous-resource-stream-writer rev-parse HEAD)" = "26ac81af0beb15dc3de914cf0bd6f9780214217d"
-          test "$(git -C .previous-stream-writer rev-parse HEAD)" = "413e72a8dba3d2242a5b4e1c3cf784cfc58662da"
+          test "$(git -C .previous-resource-stream-writer rev-parse HEAD)" = "1ada2ca0033c7fc21b23cd0ebdabc0d10e18b77c"
+          test "$(git -C .previous-stream-writer rev-parse HEAD)" = "f56c8108eb055e952cd8897bff4e7b0a716f2388"
           test "$(git -C .baseline-file-writer rev-parse HEAD)" = "b14d0adbe53fb0211043292edd8725c185040e7d"
           php integration/benchmark-stream-io.php 0
           php integration/benchmark-stream-io.php 1
