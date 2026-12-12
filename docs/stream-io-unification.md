@@ -598,3 +598,27 @@ Exact candidate pins:
 
 Consumer review: Hasher, FileHasher and StreamIterator share some read-progress validation concepts with the readers, but their public contracts are not identical (hash cursor policy, file acquisition/wrapper handling, raw transport chunks and optional empty reads respectively). No substitution of their implementations or new dependency is introduced in this checkpoint.
 
+## Short-progress candidate decision and restored writer graph
+
+The [short-progress-first integration run](https://github.com/componenta/file-writer/actions/runs/48971148335) passed all four PHP/OS jobs. The independent model retained 760 operation steps and 59,743 exact checks per native width. All 41 ordinary workloads, two OPcache modes and two exact-source comparisons produced 164 records per Linux job.
+
+Median same-round latency changes relative to the preceding full-progress-first direct-dispatch writer graph:
+
+| Workload | PHP 8.4 ON | PHP 8.5 ON | PHP 8.4 OFF | PHP 8.5 OFF |
+| --- | ---: | ---: | ---: | ---: |
+| native-write-64 | +1.87% | -0.03% | +2.53% | +0.25% |
+| native-write-chunks | +2.05% | +0.24% | +3.84% | +2.06% |
+| psr-write-64 | +1.13% | -1.29% | +0.21% | +0.39% |
+| psr-write-chunks | +1.08% | +3.39% | +2.29% | +0.44% |
+| psr-short-write-4k (31 bytes) | -1.55% | -1.30% | -4.54% | -5.41% |
+| psr-short-write-4k-1 | -1.60% | -1.95% | -3.51% | -3.79% |
+| psr-short-write-4k-1024 | -0.33% | -0.90% | -2.63% | -1.85% |
+| psr-concrete-short-write-4k-31 | -1.72% | +0.35% | -6.79% | -4.43% |
+| psr-concrete-short-write-4k-1024 | -0.89% | -0.56% | -3.66% | -0.38% |
+
+The short-progress-first candidate improves selected partial writes without OPcache, but OPcache-on improvements are mostly small or mixed. Native complete writes incur a measurable cost in some configurations, and ordinary PSR chunk sequences do not consistently improve. The residual short-write regression versus original PSR sources remains. Reject the candidate as a general-purpose default rather than accepting a tradeoff merely to improve selected partial-write microbenchmarks.
+
+A further local PHP 8.4.24 experiment investigated delaying request-size recovery until 2, 4 or 8 complete requests after a short write. The reference and all three variants passed 1,248 model checks per OPcache mode (the same case set repeated in both modes): exact complete output, bounded nonempty follow-up requests, first-request policy, and identical outcomes for injected first/second-request failures. This experiment intentionally changes request-size recovery, so it is not an exact request-trace equivalence proof for all successful workloads. Eight rotated/reversed timing rounds used actual memory resources and memory-backed capped objects. None of the three variants gave robust gains for partial writes. For example, the four-success variant changed 31-byte-capacity latency by -1.02% with OPcache and -1.03% without, with ranges crossing zero; its 1,024-byte-capacity result was -5.06% and +1.94%, respectively. Do not introduce the extra recovery counter or change the adaptive policy.
+
+Restore the previously verified direct-dispatch, full-progress-first production source in native writer [`02fb20f`](https://github.com/componenta/resource-stream-writer/commit/02fb20fd89888d9be72239afe244cdbe27964c59). Its StreamWriteOperations.php Git blob is exactly `9071a27af40d08e2c527d6ab5b84eabb15b135fa`, matching the previously accepted revision. The PSR writer [`a7aeb01`](https://github.com/componenta/stream-writer/commit/a7aeb01c14bdabc367400a0deb2eda320789e89d) retains the new adaptive-request regression test and updates its exact native pin. The integrated revision [`02c1957`](https://github.com/componenta/file-writer/commit/02c1957b390068064f2436e5ca415a32e11bcf26) uses the restored graph as candidate and the rejected short-progress graph as previous, allowing a direct confirmation of the decision on the same runner. The reader merge revisions and FileWriter production source remain unchanged. The native package [CI](https://github.com/componenta/resource-stream-writer/actions/runs/48971755519) passed; [PSR CI](https://github.com/componenta/stream-writer/actions/runs/48971772697), [integration CI](https://github.com/componenta/file-writer/actions/runs/48971823996) and [physical mutation](https://github.com/componenta/file-writer/actions/runs/48971823887) were not yet fully verified at this checkpoint. The rejected candidate's [physical mutation](https://github.com/componenta/file-writer/actions/runs/48971148338) also remained pending. The most recent fully verified accepted merged-reader graph has 468/508 kills (92.13% strict). No main merge, release, threshold reduction or new runtime dependency.
+
