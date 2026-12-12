@@ -103,3 +103,31 @@ it('applies explicit in-place and replacement permissions including zero masks',
         unlink($path);
     }
 });
+
+
+it('publishes the exact requested permissions on both sides of the temporary private mode', function (string $operation, int $mode): void {
+    if (DIRECTORY_SEPARATOR !== '/') {
+        $this->markTestSkipped('POSIX modes required.');
+    }
+    $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'file-writer-final-mode-' . bin2hex(random_bytes(8));
+    expect(mkdir($dir, 0700))->toBeTrue();
+    $path = $dir . DIRECTORY_SEPARATOR . 'data.bin';
+    try {
+        if ($operation !== 'create') {
+            expect(file_put_contents($path, 'old'))->toBe(3);
+        }
+        $bytes = "new\0bytes";
+        FileWriter::$operation($path, $bytes, new FileWriteOptions(permissions: $mode));
+        clearstatcache(true, $path);
+        $permissions = fileperms($path);
+        expect($permissions)->toBeInt();
+        expect($permissions & 0o777)->toBe($mode);
+        expect(file_get_contents($path))->toBe($bytes);
+    } finally {
+        if (is_file($path)) {
+            chmod($path, 0600);
+            unlink($path);
+        }
+        rmdir($dir);
+    }
+})->with(['create', 'writeAtomic', 'replaceAtomic'])->with([0o577, 0o600, 0o601]);
