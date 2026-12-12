@@ -26,6 +26,7 @@ function hashWorker(string $variant, string $opcache, string $directory): array
     $prefix = 'Componenta\\Stdlib\\';
     $sourcePrefix = match ($variant) {
         'baseline' => '.baseline-',
+        'previous' => '.previous-',
         'candidate' => '.integration-',
         default => throw new InvalidArgumentException('Unknown hash variant.'),
     };
@@ -45,7 +46,7 @@ function hashWorker(string $variant, string $opcache, string $directory): array
     foreach ([
         Hasher::class => $roots[0] . '/Hasher.php',
         FileHasher::class => $roots[1] . '/FileHasher.php',
-    ] + ($variant === 'candidate' ? [StreamHashOperations::class => $roots[0] . '/StreamHashOperations.php'] : []) as $class => $path) {
+    ] + ($variant !== 'baseline' ? [StreamHashOperations::class => $roots[0] . '/StreamHashOperations.php'] : []) as $class => $path) {
         checkHashBench((new ReflectionClass($class))->getFileName() === realpath($path), 'Wrong loaded hash source for ' . $class);
     }
     checkHashBench(extension_loaded('Zend OPcache') && (string) ini_get('opcache.enable_cli') === $opcache, 'Wrong OPcache setting.');
@@ -118,12 +119,9 @@ $opcache = $argv[1] ?? '0';
 checkHashBench(in_array($opcache, ['0', '1'], true), 'Expected OPcache mode 0 or 1.');
 $directory = $argv[2] ?? sys_get_temp_dir();
 checkHashBench(is_dir($directory) && is_writable($directory), 'Hash benchmark directory unavailable.');
-// Six paired rounds; each variant runs first in exactly three.
-$orders = array_map(
-    static fn (int $round): array => $round % 2 === 0 ? ['baseline', 'candidate'] : ['candidate', 'baseline'],
-    range(0, 5),
-);
-$samples = ['baseline' => [], 'candidate' => []];
+// Six balanced rounds; each variant occupies each position twice.
+$orders = benchmarkOrders();
+$samples = ['baseline' => [], 'previous' => [], 'candidate' => []];
 $scenarioNames = null;
 foreach ($orders as $order) {
     foreach ($order as $variant) {
@@ -151,5 +149,7 @@ foreach ($samples['baseline'] as $name => $before) {
         'scenario' => $name, 'php' => PHP_VERSION, 'opcache' => (int) $opcache,
         'roundOrders' => $orders,
     ];
-    echo 'BENCH_HASH ', json_encode($metadata + benchmarkComparison($before, $samples['candidate'][$name] ?? []), JSON_THROW_ON_ERROR), PHP_EOL;
+    $after = $samples['candidate'][$name] ?? [];
+    echo 'BENCH_HASH ', json_encode($metadata + benchmarkComparison($before, $after), JSON_THROW_ON_ERROR), PHP_EOL;
+    echo 'BENCH_HASH_STEP ', json_encode($metadata + benchmarkComparison($samples['previous'][$name] ?? [], $after), JSON_THROW_ON_ERROR), PHP_EOL;
 }

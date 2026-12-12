@@ -43,13 +43,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/hasher
-          ref: 7886d2c2c1f85c3c119e7a98f406b0203a06bc41
+          ref: 73f05e9a10cfb1fc0b5a2653437e10c04136f643
           path: .integration-hasher
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: componenta/file-hasher
-          ref: fbe9bc201fada50143ace455166339ddfda0e91f
+          ref: 1a257c21f1f3fd4e3d6c96220d86a10ecb5b47c7
           path: .integration-file-hasher
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -193,6 +193,20 @@ jobs:
           ref: e296db9ea87f0a641e7478f2e59400abc89c00bb
           path: .baseline-file-hasher
           persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          repository: componenta/hasher
+          ref: 7886d2c2c1f85c3c119e7a98f406b0203a06bc41
+          path: .previous-hasher
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          repository: componenta/file-hasher
+          ref: fbe9bc201fada50143ace455166339ddfda0e91f
+          path: .previous-file-hasher
+          persist-credentials: false
       - name: Isolate file-write and hash-consumer overhead on tmpfs
         if: matrix.os == 'ubuntu-latest'
         shell: bash
@@ -207,8 +221,10 @@ jobs:
           php integration/benchmark-stream-io.php 1 file-writes "$fixture_dir"
           test "$(git -C .baseline-hasher rev-parse HEAD)" = "fa7f59c6d2e87996a3f386469b804ac22f22aee1"
           test "$(git -C .baseline-file-hasher rev-parse HEAD)" = "e296db9ea87f0a641e7478f2e59400abc89c00bb"
-          test "$(git -C .integration-hasher rev-parse HEAD)" = "7886d2c2c1f85c3c119e7a98f406b0203a06bc41"
-          test "$(git -C .integration-file-hasher rev-parse HEAD)" = "fbe9bc201fada50143ace455166339ddfda0e91f"
+          test "$(git -C .integration-hasher rev-parse HEAD)" = "73f05e9a10cfb1fc0b5a2653437e10c04136f643"
+          test "$(git -C .integration-file-hasher rev-parse HEAD)" = "1a257c21f1f3fd4e3d6c96220d86a10ecb5b47c7"
+          test "$(git -C .previous-hasher rev-parse HEAD)" = "7886d2c2c1f85c3c119e7a98f406b0203a06bc41"
+          test "$(git -C .previous-file-hasher rev-parse HEAD)" = "fbe9bc201fada50143ace455166339ddfda0e91f"
           php integration/benchmark-hash-consumers.php 0 "$fixture_dir"
           php integration/benchmark-hash-consumers.php 1 "$fixture_dir"
       - name: Verify streaming writes with a bounded PHP memory limit
