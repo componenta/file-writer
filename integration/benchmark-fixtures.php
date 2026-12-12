@@ -49,3 +49,36 @@ function benchmarkVerifyOutput(mixed $target, string $expected, string $scenario
         throw new RuntimeException('Incorrect written bytes: ' . $scenario);
     }
 }
+
+/** Keep the requested storage location; tempnam can otherwise fall back to the system directory. */
+function benchmarkTempFile(string $directory, string $prefix): string
+{
+    $resolved = realpath($directory);
+    if ($resolved === false || !is_dir($resolved) || !is_writable($resolved)) {
+        throw new RuntimeException('Benchmark directory unavailable.');
+    }
+    $path = tempnam($resolved, $prefix);
+    if ($path === false) {
+        throw new RuntimeException('Cannot create benchmark file.');
+    }
+    if (realpath(dirname($path)) !== $resolved) {
+        unlink($path);
+        throw new RuntimeException('Benchmark file escaped the requested directory.');
+    }
+    return $path;
+}
+
+/** Select the existing file-write workloads without changing their operation or validation. */
+function benchmarkSelectCases(array $cases, string $scope): array
+{
+    return match ($scope) {
+        'all' => $cases,
+        'file-writes' => array_filter(
+            $cases,
+            static fn (string $name): bool => str_starts_with($name, 'file-write-')
+                || str_starts_with($name, 'file-atomic-write-'),
+            ARRAY_FILTER_USE_KEY,
+        ),
+        default => throw new InvalidArgumentException('Invalid benchmark scope.'),
+    };
+}

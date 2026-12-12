@@ -67,4 +67,34 @@ try {
     fclose($handle);
     unlink($file);
 }
+$directory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'io-bench-location-' . bin2hex(random_bytes(8));
+checkFixture(mkdir($directory, 0700), 'Cannot create benchmark directory.');
+try {
+    $fixture = benchmarkTempFile($directory, 'io-test-');
+    try {
+        checkFixture(realpath(dirname($fixture)) === realpath($directory), 'Wrong fixture directory.');
+        checkFixture(is_file($fixture), 'Expected a real fixture.');
+    } finally {
+        unlink($fixture);
+    }
+    $rejected = false;
+    try {
+        benchmarkTempFile($directory . DIRECTORY_SEPARATOR . 'missing', 'io-test-');
+    } catch (RuntimeException) {
+        $rejected = true;
+    }
+    checkFixture($rejected, 'Missing directory must not fall back.');
+} finally {
+    rmdir($directory);
+}
+$cases = ['native-write-64' => [1], 'file-prefix-64' => [2], 'file-write-64' => [3], 'file-write-4k' => [4], 'file-atomic-write-64' => [5]];
+checkFixture(benchmarkSelectCases($cases, 'all') === $cases, 'Full scope must retain all workloads.');
+checkFixture(benchmarkSelectCases($cases, 'file-writes') === array_slice($cases, 2, null, true), 'Wrong file-write scope.');
+$rejected = false;
+try {
+    benchmarkSelectCases($cases, 'invalid');
+} catch (InvalidArgumentException) {
+    $rejected = true;
+}
+checkFixture($rejected, 'Invalid scope must fail.');
 echo "Benchmark fixture checks passed.\n";

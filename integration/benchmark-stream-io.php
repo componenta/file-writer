@@ -22,7 +22,7 @@ function ensure(bool $condition, string $message): void
     }
 }
 
-function worker(string $variant, string $opcache): array
+function worker(string $variant, string $opcache, string $scope, string $directory): array
 {
     $root = dirname(__DIR__);
     require $root . '/vendor/autoload.php';
@@ -96,8 +96,8 @@ function worker(string $variant, string $opcache): array
     $shortLargeNarrow = FnStream::decorate($shortLargeInner, [
         'write' => static fn (string $bytes): int => $shortLargeInner->write(substr($bytes, 0, 31)),
     ]);
-    $file = tempnam(sys_get_temp_dir(), 'io-bench-in-');
-    $out = tempnam(sys_get_temp_dir(), 'io-bench-out-');
+    $file = benchmarkTempFile($directory, 'io-bench-in-');
+    $out = benchmarkTempFile($directory, 'io-bench-out-');
     ensure(is_resource($native) && is_resource($nativeOut) && is_string($file) && is_string($out), 'Cannot create local benchmark fixtures');
     try {
         ensure(fwrite($native, $payload) === strlen($payload), 'Cannot prepare native input');
@@ -229,6 +229,7 @@ function worker(string $variant, string $opcache): array
             }, 64, 300],
         ];
 
+        $cases = benchmarkSelectCases($cases, $scope);
         $times = [];
         foreach ($cases as $name => [$operation, $expected, $iterations]) {
             $nativeBefore = ftell($native);
@@ -300,19 +301,24 @@ function worker(string $variant, string $opcache): array
 
 if (($argv[1] ?? '') === '--worker') {
     ensure(in_array($argv[2] ?? '', ['baseline', 'previous', 'candidate'], true), 'Invalid worker variant');
-    echo json_encode(worker($argv[2], $argv[3]), JSON_THROW_ON_ERROR), PHP_EOL;
+    echo json_encode(worker($argv[2], $argv[3], $argv[4], $argv[5]), JSON_THROW_ON_ERROR), PHP_EOL;
     exit(0);
 }
 
 $opcache = $argv[1] ?? '0';
 ensure(in_array($opcache, ['0', '1'], true), 'Expected OPcache mode 0 or 1');
+$scope = $argv[2] ?? 'all';
+ensure(in_array($scope, ['all', 'file-writes'], true), 'Invalid benchmark scope');
+$directory = $argv[3] ?? sys_get_temp_dir();
+ensure(is_dir($directory) && is_writable($directory), 'Benchmark directory unavailable');
+$record = $scope === 'file-writes' ? 'BENCH_FILE' : 'BENCH';
 $samples = ['baseline' => [], 'previous' => [], 'candidate' => []];
 $orders = benchmarkOrders();
 $scenarioNames = null;
 foreach ($orders as $order) {
     foreach ($order as $variant) {
         $process = proc_open([PHP_BINARY, '-d', 'opcache.enable_cli=' . $opcache, '-d', 'opcache.jit=0',
-            '-d', 'opcache.jit_buffer_size=0', __FILE__, '--worker', $variant, $opcache],
+            '-d', 'opcache.jit_buffer_size=0', __FILE__, '--worker', $variant, $opcache, $scope, $directory],
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         ensure(is_resource($process), 'Cannot start benchmark worker');
         fclose($pipes[0]);
@@ -335,12 +341,12 @@ foreach ($samples['baseline'] as $name => $before) {
     $after = $samples['candidate'][$name] ?? [];
     $metadata = [
         'scenario' => $name, 'php' => PHP_VERSION, 'opcache' => (int) $opcache,
-        'roundOrders' => $orders,
+        'roundOrders' => $orders, 'scope' => $scope,
     ];
     // Keep BENCH and its existing fields for original-source comparisons.
-    echo 'BENCH ', json_encode($metadata + benchmarkComparison($before, $after), JSON_THROW_ON_ERROR), PHP_EOL;
+    echo $record . ' ', json_encode($metadata + benchmarkComparison($before, $after), JSON_THROW_ON_ERROR), PHP_EOL;
     // The previous variant differs only in the FileWriter source.
-    echo 'BENCH_STEP ', json_encode(
+    echo $record . '_STEP ', json_encode(
         $metadata + benchmarkComparison($samples['previous'][$name] ?? [], $after),
         JSON_THROW_ON_ERROR,
     ), PHP_EOL;

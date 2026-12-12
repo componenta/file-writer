@@ -150,6 +150,18 @@ jobs:
           test "$(git -C .baseline-file-writer rev-parse HEAD)" = "b14d0adbe53fb0211043292edd8725c185040e7d"
           php integration/benchmark-stream-io.php 0
           php integration/benchmark-stream-io.php 1
+      - name: Isolate file-write overhead on tmpfs
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        env:
+          XDEBUG_MODE: 'off'
+        run: |
+          set -euo pipefail
+          test "$(stat -f -c %T /dev/shm)" = tmpfs
+          fixture_dir="$(mktemp -d /dev/shm/componenta-bench.XXXXXXXX)"
+          trap 'rm -rf "$fixture_dir"' EXIT
+          php integration/benchmark-stream-io.php 0 file-writes "$fixture_dir"
+          php integration/benchmark-stream-io.php 1 file-writes "$fixture_dir"
       - name: Verify streaming writes with a bounded PHP memory limit
         run: php -d memory_limit=16M integration/streaming.php
       - name: Verify native 32-bit PHP and sparse files beyond signed and unsigned 32-bit boundaries
