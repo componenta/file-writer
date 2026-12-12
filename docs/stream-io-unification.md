@@ -543,3 +543,32 @@ The native writer [`18af555`](https://github.com/componenta/resource-stream-writ
 
 The [concrete transport benchmark revision](https://github.com/componenta/file-writer/commit/27516449e168641f1d7801d0e8fd916402c057f2) adds a concrete capped PSR-7 implementation to compare ordinary method dispatch against the existing FnStream closure-decorator workloads. The fixture delegates to the same underlying sink and enforces a positive per-write capacity; a separate fixture contract check verifies capacities, bytes and cursor. Six new workloads cover 4 KiB writes with caps 1/31/1,024, 128 KiB writes at 1,024, and 32-chunk sequences at 31/1,024. The original 35 scenarios remain (41 total). Exact candidate pins are updated; previous and original comparison sources remain unchanged. [Integration CI](https://github.com/componenta/file-writer/actions/runs/48916833185) and [physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48916833164) for the expanded verification revision are pending completion. No release or main merge.
 
+## Verified concrete PSR transport results and coordinated metadata
+
+The [41-scenario integrated benchmark](https://github.com/componenta/file-writer/actions/runs/48916833185) passed all four PHP/OS jobs. The six added concrete PSR transport scenarios passed fixture validation, the independent model retained 760 operations and 59,743 exact checks per native width, and each Linux job emitted 164 ordinary comparative records. The [physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48916833164) retained 468/508 (92.13% strict), with 447 Linux kills and 21 additional Windows kills.
+
+Median same-round latency changes versus original sources with OPcache enabled:
+
+| Partial-write workload (4 KiB input) | PHP 8.4 | PHP 8.5 |
+| --- | ---: | ---: |
+| FnStream, 1-byte capacity | +13.96% | +14.39% |
+| Concrete transport, 1-byte capacity | +15.89% | +18.77% |
+| FnStream, 31-byte capacity | +14.09% | +13.64% |
+| Concrete transport, 31-byte capacity | +18.36% | +16.37% |
+| FnStream, 1,024-byte capacity | +6.75% | +6.92% |
+| Concrete transport, 1,024-byte capacity | +8.62% | +6.65% |
+
+The residual overhead is not specific to closure-based FnStream dispatch. Direct shared dispatch remains the accepted production kernel. Four further local variants (compile-time transport constants, two constant-dispatch baseline-style loops, and a dynamic-dispatch baseline-style loop) matched 2,016 modeled comparisons of exact requested strings, accepted bytes and exception outcomes. Ten rotated/reversed measurement rounds per workload on PHP 8.4.24, with both OPcache settings, did not support adopting any variant. The constant-dispatch variant increased the modeled 31-byte-capacity latency by 10.20% with OPcache and 9.50% without; the dynamic baseline-style loop reduced modeled latency for some very short partial writes but increased native 64-byte latency by 13.85% and 13.35% respectively. These are isolated model measurements, not package performance claims. No production loop change is adopted.
+
+A coordinated metadata review identified stale development branch aliases, installation constraints, missing descriptions of the shared native dependencies, a broken PSR reader link to its former local StreamReadMode file, and six obsolete ResourceStreamReadMode signatures in the Russian native reader README. Align both README languages and the dev-main aliases with the existing coordinated integration versions (not newly selected release numbers):
+
+| Package | Existing integration target | Metadata revision |
+| --- | --- | --- |
+| resource-stream-reader | 2.0.0 | [0d91ec4](https://github.com/componenta/resource-stream-reader/commit/0d91ec43d9d1030e4f7df493063523384b8c765f) |
+| stream-reader | 1.2.0 | [b6a342e](https://github.com/componenta/stream-reader/commit/b6a342efc8f96ede7019d1bb1de71e56bbcf4d1e) |
+| file-reader | 1.1.0 | [bec69db](https://github.com/componenta/file-reader/commit/bec69db2ad8ca4167c0deaa681911a42772a8afe) |
+| resource-stream-writer | 1.1.0 | [26ac81a](https://github.com/componenta/resource-stream-writer/commit/26ac81af0beb15dc3de914cf0bd6f9780214217d) |
+| stream-writer | 1.1.0 | [413e72a](https://github.com/componenta/stream-writer/commit/413e72a8dba3d2242a5b4e1c3cf784cfc58662da) |
+
+All five src tree hashes were independently compared before and after the metadata changes and are identical. The existing runtime constraints are unchanged. FileWriter keeps its 1.0 development alias and existing compatible native writer requirement. The coordinated pins are updated in [27ddaf5](https://github.com/componenta/file-writer/commit/27ddaf5336d4182050d2b3eb9c0659eaf90d67ac). The candidate configuration now verifies the package name and dev-main alias before applying a path repository version override, so future metadata drift cannot be masked by that override. This guard covers the writer-only physical mutation installation as well as the complete integration graph. Final CI and mutation checks for the metadata-only revisions remain necessary. No versions tagged, no release, no main merge.
+

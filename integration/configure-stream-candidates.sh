@@ -10,6 +10,16 @@ fi
 configure() {
     local package="$1" revision="$2" version="$3" directory=".integration-$1"
     test "$(git -C "$directory" rev-parse HEAD)" = "$revision"
+    # Composer path overrides must not conceal stale package release metadata.
+    php -r '
+        $manifest = json_decode(file_get_contents($argv[1]), true, flags: JSON_THROW_ON_ERROR);
+        $alias = preg_replace("/\\.[0-9]+$/D", ".x-dev", $argv[3]);
+        if (($manifest["name"] ?? null) !== $argv[2]
+            || ($manifest["extra"]["branch-alias"]["dev-main"] ?? null) !== $alias) {
+            fwrite(STDERR, "Candidate package name or branch alias does not match the coordinated version: " . $argv[2] . PHP_EOL);
+            exit(1);
+        }
+    ' -- "$directory/composer.json" "componenta/$package" "$version"
     composer config --json "repositories.unified-$package" \
         "$(printf '{"type":"path","url":"%s","options":{"symlink":false,"versions":{"componenta/%s":"%s"}}}' "$directory" "$package" "$version")"
 }
