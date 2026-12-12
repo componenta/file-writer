@@ -46,4 +46,44 @@ foreach ([1, 31, 1024] as $capacity) {
     }
 }
 
+// Read and write capacities are independent. Verify byte positions as well
+// as accepted counts so the benchmark cannot silently hash a different input.
+foreach ([1, 31, 1024] as $capacity) {
+    $inner = Utils::streamFor($payload);
+    try {
+        $stream = new BenchmarkCappedStream($inner, PHP_INT_MAX, readCapacity: $capacity);
+        $position = 0;
+        $actual = '';
+        while (!$stream->eof()) {
+            $bytes = $stream->read(4096);
+            $expected = substr($payload, $position, min(4096, $capacity));
+            checkCappedStream($bytes === $expected, 'Incorrect capped read bytes.');
+            if ($bytes === '') {
+                checkCappedStream($stream->eof(), 'Unexpected stalled fixture read.');
+                break;
+            }
+            $position += strlen($bytes);
+            $actual .= $bytes;
+            checkCappedStream($stream->tell() === $position && $inner->tell() === $position, 'Incorrect capped read cursor.');
+        }
+        checkCappedStream($actual === $payload, 'Capped read lost or repeated bytes.');
+        $stream->rewind();
+        checkCappedStream($stream->read(1) === $payload[0], 'Read exceeded requested length.');
+        $stream->rewind();
+        checkCappedStream($stream->write($payload) === strlen($payload), 'Read cap incorrectly limits writes.');
+
+        foreach ([0, -1] as $invalid) {
+            $rejected = false;
+            try {
+                new BenchmarkCappedStream($inner, PHP_INT_MAX, readCapacity: $invalid);
+            } catch (InvalidArgumentException) {
+                $rejected = true;
+            }
+            checkCappedStream($rejected, 'Invalid read capacity accepted.');
+        }
+    } finally {
+        $inner->close();
+    }
+}
+
 echo "Concrete PSR benchmark transport verified.\n";

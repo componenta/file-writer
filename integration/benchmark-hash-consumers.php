@@ -22,6 +22,7 @@ function hashWorker(string $variant, string $opcache, string $directory): array
 {
     $root = dirname(__DIR__);
     require $root . '/vendor/autoload.php';
+    require __DIR__ . '/benchmark-capped-stream.php';
 
     $prefix = 'Componenta\\Stdlib\\';
     $sourcePrefix = match ($variant) {
@@ -54,12 +55,14 @@ function hashWorker(string $variant, string $opcache, string $directory): array
     $large = implode('', benchmarkLines());
     $small = substr($large, 0, 64);
     $block = substr($large, 0, 4096);
+    $psrEmpty = Utils::streamFor('');
     $psrSmall = Utils::streamFor($small);
     $psrLarge = Utils::streamFor($large);
     $partialInner = Utils::streamFor($block);
     $partial = FnStream::decorate($partialInner, [
         'read' => static fn (int $length): string => $partialInner->read(min($length, 31)),
     ]);
+    $concretePartial = new BenchmarkCappedStream($partialInner, PHP_INT_MAX, readCapacity: 31);
     $smallFile = benchmarkTempFile($directory, 'hash-small-');
     $largeFile = benchmarkTempFile($directory, 'hash-large-');
     try {
@@ -67,6 +70,9 @@ function hashWorker(string $variant, string $opcache, string $directory): array
         checkHashBench(file_put_contents($largeFile, $large) === strlen($large), 'Cannot write large hash fixture.');
         $hasher = new Hasher();
         $fileHasher = new FileHasher();
+        checkHashBench(in_array('xxh3', hash_algos(), true), 'XXH3 is required for the fast-hash control.');
+        $fastHasher = new Hasher('xxh3');
+        $fastFileHasher = new FileHasher('xxh3');
         // Expected digests are computed from the independent byte fixture.
         // The string case is an unchanged negative control.
         $cases = [
@@ -76,11 +82,19 @@ function hashWorker(string $variant, string $opcache, string $directory): array
             'hash-psr-4k-cap31' => [static fn () => $hasher->hash($partial), hash('sha256', $block), 300, $partialInner],
             'hash-file-64' => [static fn () => $fileHasher->hashFile($smallFile), hash('sha256', $small), 1000, null],
             'hash-file-128k' => [static fn () => $fileHasher->hashFile($largeFile), hash('sha256', $large), 200, null],
+            'hash-psr-empty' => [static fn () => $hasher->hash($psrEmpty), hash('sha256', ''), 10000, $psrEmpty],
+            'hash-psr-concrete-4k-cap31' => [static fn () => $hasher->hash($concretePartial), hash('sha256', $block), 300, $partialInner],
+            'hash-xxh3-string-64' => [static fn () => $fastHasher->hash($small), hash('xxh3', $small), 20000, null],
+            'hash-xxh3-psr-64' => [static fn () => $fastHasher->hash($psrSmall), hash('xxh3', $small), 10000, $psrSmall],
+            'hash-xxh3-psr-128k' => [static fn () => $fastHasher->hash($psrLarge), hash('xxh3', $large), 1500, $psrLarge],
+            'hash-xxh3-concrete-4k-cap31' => [static fn () => $fastHasher->hash($concretePartial), hash('xxh3', $block), 500, $partialInner],
+            'hash-xxh3-file-64' => [static fn () => $fastFileHasher->hashFile($smallFile), hash('xxh3', $small), 1000, null],
+            'hash-xxh3-file-128k' => [static fn () => $fastFileHasher->hashFile($largeFile), hash('xxh3', $large), 500, null],
         ];
         $results = [];
         foreach ($cases as $name => [$operation, $expected, $iterations, $stream]) {
             if ($stream !== null) {
-                $stream->seek(1);
+                $stream->seek($stream === $psrEmpty ? 0 : 1);
             }
             checkHashBench($operation() === $expected, 'Incorrect preflight hash: ' . $name);
             if ($stream !== null) {
@@ -102,6 +116,7 @@ function hashWorker(string $variant, string $opcache, string $directory): array
         checkHashBench(file_get_contents($smallFile) === $small && file_get_contents($largeFile) === $large, 'Hashing changed file contents.');
         return $results;
     } finally {
+        $psrEmpty->close();
         $psrSmall->close();
         $psrLarge->close();
         $partial->close();

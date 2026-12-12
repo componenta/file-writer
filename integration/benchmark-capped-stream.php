@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 use Psr\Http\Message\StreamInterface;
 
-/** A capped write transport with ordinary concrete method dispatch. */
+/** Independently capped reads and writes with ordinary concrete method dispatch. */
 final class BenchmarkCappedStream implements StreamInterface
 {
     public function __construct(
         private readonly StreamInterface $inner,
         private readonly int $capacity,
+        private readonly ?int $readCapacity = null,
     ) {
         if ($capacity < 1) {
             throw new InvalidArgumentException('Benchmark write capacity must be positive.');
+        }
+        if ($readCapacity !== null && $readCapacity < 1) {
+            throw new InvalidArgumentException('Benchmark read capacity must be positive.');
         }
     }
 
@@ -32,7 +36,10 @@ final class BenchmarkCappedStream implements StreamInterface
     public function rewind(): void { $this->inner->rewind(); }
     public function isWritable(): bool { return $this->inner->isWritable(); }
     public function isReadable(): bool { return $this->inner->isReadable(); }
-    public function read(int $length): string { return $this->inner->read($length); }
+    public function read(int $length): string
+    {
+        return $this->inner->read($this->readCapacity === null ? $length : min($length, $this->readCapacity));
+    }
     public function getContents(): string { return $this->inner->getContents(); }
     public function getMetadata(?string $key = null): mixed { return $this->inner->getMetadata($key); }
 }
