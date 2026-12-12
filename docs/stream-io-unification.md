@@ -642,3 +642,39 @@ The [expanded integration CI](https://github.com/componenta/file-writer/actions/
 
 The [hash-consumer benchmark revision](https://github.com/componenta/file-writer/commit/3d30c2b1ddb91bcef05821f059737ccfdf95ef05) adds six workloads comparing the original Hasher `fa7f59c6d2e87996a3f386469b804ac22f22aee1` and FileHasher `e296db9ea87f0a641e7478f2e59400abc89c00bb` against the coordinated hash branches: 64-byte string control, PSR 64 bytes, PSR 128 KiB, PSR 4 KiB with 31-byte read cap, file 64 bytes and file 128 KiB. File fixtures run on verified Linux tmpfs to reduce storage variability. The benchmark uses separate source-isolated processes, reflection and checkout assertions, six balanced paired rounds per OPcache mode, independent expected digests, preflight and final digest/cursor checks and unchanged-file checks. It reuses the established statistics implementation. Existing 41 ordinary workloads and the file-write-only tmpfs comparison remain. The [hash benchmark CI](https://github.com/componenta/file-writer/actions/runs/48974001001) and [physical mutation](https://github.com/componenta/file-writer/actions/runs/48974000999) were still running when checked; no hash speedup is claimed. No main merge, release or change to the hash integration branches.
 
+## Verified hash closure-loop cost and direct shared dispatch candidate
+
+The [six-workload hash benchmark CI](https://github.com/componenta/file-writer/actions/runs/48974001001) passed all four PHP/OS jobs. The exact branch installation, 80 consumer-contract assertions and 760-step independent model (59,743 exact checks per native width) passed. The preceding [consumer integration physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48973696441) also passed 468/508 (92.13% strict). The benchmark exposed a reproducible short-stream overhead in the existing closure-based StreamHashOperations loop.
+
+Median same-round latency changes relative to the original Hasher and FileHasher sources:
+
+| Hash workload | PHP 8.4 ON | PHP 8.5 ON | PHP 8.4 OFF | PHP 8.5 OFF |
+| --- | ---: | ---: | ---: | ---: |
+| String 64 bytes | -0.33% | -0.50% | +0.32% | -0.65% |
+| PSR 64 bytes | +33.80% | +39.63% | +37.05% | +35.29% |
+| PSR 128 KiB | +0.52% | +0.41% | +0.46% | +0.57% |
+| PSR 4 KiB, 31-byte cap | +4.68% | +1.13% | +3.31% | +2.58% |
+| File 64 bytes on tmpfs | +5.75% | +1.56% | +6.33% | +1.89% |
+| File 128 KiB on tmpfs | +0.70% | +0.24% | +0.77% | +0.62% |
+
+Every paired measurement of the 64-byte PSR workload shows a regression. The OPcache-on medians were approximately 609.0 to 811.2 ns on PHP 8.4, and 711.3 to 996.7 ns on PHP 8.5. The string control remains effectively unchanged. Focus the next candidate on per-operation closure creation and transport dispatch, rather than changing hash block sizes or cursor policy.
+
+A local PHP 8.4.24 model compared the existing closure kernel against two direct-dispatch variants (repeated object detection and hoisted object detection). In each OPcache mode, 11 payload sizes, three request sizes, nine read schedules and two EOF policies gave 594 fault/normal scenarios per candidate, 1,188 exact comparisons total. Both variants matched requested call traces, accepted position, hash of accepted bytes, exception type/message and identity for injected exceptions. Six balanced rounds used real memory resources and memory-backed capped objects, with digest and cursor assertions outside the measured interval. The local model is not the full package, and the same scenario set was repeated rather than generating additional distinct scenarios. Selected direct-dispatch model deltas relative to the current closure kernel:
+
+| Model workload | OPcache ON | OPcache OFF |
+| --- | ---: | ---: |
+| PSR-shaped 64 bytes | -23.53% | -26.91% |
+| PSR-shaped 4 KiB | -6.34% | -4.99% |
+| PSR-shaped 128 KiB | -0.56% | +3.61% |
+| PSR-shaped 4 KiB, 31-byte cap | +0.37% | -3.55% |
+| Native memory 64 bytes | -31.67% | -30.78% |
+| Native memory 128 KiB | +1.17% | -4.86% |
+
+Short native and PSR model improvements are the motivation for the candidate. Larger workloads and capped reads have mixed ranges. No package speedup is claimed from the local model.
+
+The candidate keeps one shared checked hash loop. It accepts a prepared native resource or PSR stream directly; the PSR façade no longer allocates read, EOF or failure closures. FileHasher supplies a single failure factory for its own exception contract. The façade still owns cursor policy, diagnostic scopes and cleanup. Native false return, oversized result and non-EOF empty read are rejected; transport exceptions and EOF-query exceptions are not caught by the kernel. No block sizes, algorithms, public façade signatures, dependency constraints or runtime requirements change.
+
+- Hasher [`73f05e9`](https://github.com/componenta/hasher/commit/73f05e9a10cfb1fc0b5a2653437e10c04136f643), [CI](https://github.com/componenta/hasher/actions/runs/48975115980) passed 2/2, 26 tests / 160 assertions, 96.0% line coverage, PHPStan MAX and existing mutation gate. New cases cover the cross-package native kernel with actual borrowed resources, exact digest/position/ownership, native false and stalled read handling with a consumer-specific exception factory, and the public Hasher's original throwable identity after a failed post-empty EOF query.
+- FileHasher [`1a257c2`](https://github.com/componenta/file-hasher/commit/1a257c21f1f3fd4e3d6c96220d86a10ecb5b47c7), [CI](https://github.com/componenta/file-hasher/actions/runs/48975155249) passed 4/4. The [physical mutation audit](https://github.com/componenta/file-hasher/actions/runs/48975155253) passed its Linux stage; Windows recheck was pending when checked.
+- The [integrated candidate](https://github.com/componenta/file-writer/commit/e5fcb8d4fd3d743f8ef868a9113e42368d3af2ad) pins the two new hash revisions. Its hash benchmark compares original, previous shared-closure and direct-dispatch sources in separate processes using the existing six-round balanced order, reflection and exact revision checks, and retains all six workloads and both OPcache modes. BENCH_HASH reports original versus candidate; BENCH_HASH_STEP isolates previous versus candidate. The [integration CI](https://github.com/componenta/file-writer/actions/runs/48975285747) and [physical mutation audit](https://github.com/componenta/file-writer/actions/runs/48975285736) remain pending completion. Reader/writer production sources and exact pins are unchanged. No main merge or release.
+
