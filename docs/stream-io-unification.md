@@ -37,6 +37,31 @@ These are workload-specific latency measurements, not application-wide throughpu
 
 ## Latest test and optimization decisions
 
+### Hash block-length and diagnostic-handler experiments (2026-12-12)
+
+The shared Hasher loop was reconstructed from the retrieved source at blob `c3431e2d71a54df27e2ebd8dd257a4b92f71efd9`. Its executable body is unchanged from the reference; the local copy initially omitted one blank PHPDoc line, restored to verify the exact Git blob identity. Three alternatives replace the empty-string comparison with a measured integer length, move the zero-length check ahead of the oversize check, or explicitly prioritize the valid nonempty block. All retain the same EOF/read dispatch, failure factory and shared algorithm.
+
+On PHP 8.4.24, 11 payload lengths, 3 request sizes, 3 caps, 2 EOF policies, 2 failure-factory choices and 19 normal/fault schedules (including false, empty, empty-at-EOF, oversized return and injected read/EOF exceptions) produced 7,524 object-model cases per candidate, 22,572 comparisons per OPcache mode and 45,144 total. All matched the reference's call trace, accepted position, digest, failure-factory messages and exception identity; accepted-prefix digests were also checked independently. The false-return schedule is synthetic, not a valid PSR-7 return type. Native php://memory checks covered 6 sizes, 3 block sizes and 2 initial positions for all four implementations: 144 executions per mode, 288 total. All matched independent hashes of the remaining bytes and final cursor/ownership.
+
+Eight balanced rotated/reversed rounds covered seven workloads per OPcache mode using real native memory resources and concrete capped memory-backed objects. The final digest and cursor were checked outside each timed interval. Selected median paired latency differences relative to the reference (negative is faster):
+
+| Workload | Reuse length off/on | Zero first off/on | Guarded fast path off/on |
+| --- | --- | --- | --- |
+| Object SHA-256, 64 B | +2.12% / -2.24% | -0.09% / -0.55% | +4.86% / -1.22% |
+| Object XXH3, 4 KiB, 1 B cap | +2.46% / -1.42% | +0.97% / -1.91% | +4.38% / -3.68% |
+| Object SHA-256, 4 KiB, 31 B cap | +2.08% / +2.36% | +2.46% / +3.23% | +1.77% / +2.61% |
+| Object XXH3, 4 KiB, 31 B cap | +2.75% / -0.45% | +1.16% / -4.81% | +4.43% / -4.08% |
+| Object XXH3, 128 KiB | +0.95% / +3.94% | -0.60% / +3.91% | +0.81% / +0.24% |
+| Native SHA-256, 64 B | +1.05% / +1.12% | +1.54% / +3.96% | +3.60% / +4.59% |
+
+For the 31-byte XXH3 workload without OPcache, all eight pairs were slower for each candidate; with OPcache all three paired ranges crossed zero. No variant is adopted.
+
+A separate FileHasher experiment used the exact reconstructed production source at Git blob `0bff20245a0df9f071a23fbccce9cd2fadc2d413` and the verified shared hash source. The candidate caches only the stateless warning-handler closure in a method-local static, retaining the existing error-handler mask and per-operation install/restore scope. Local copies of the package interfaces and exception types supplied the minimal runtime dependencies. Public hashFile diagnostics compared 64 regular-file/URI/algorithm combinations, 3 missing/non-file/invalid-algorithm cases and 9 custom-wrapper cases (normal, nested hashing, failed/warning open, warning/stalled/failed read, warning close, simultaneous read and close warnings). All 76 cases per OPcache mode (152 comparisons total) matched digests, exception chains, warning severity/location and wrapper call sequences. Diagnostic source filenames were normalized only for the renamed local comparison class; the caller's original error handler was checked after every operation. This is not a full Pest run.
+
+Eight alternating paired rounds on each of /tmp and /dev/shm compared four file sizes and two OPcache modes using the public FileHasher operation. On tmpfs the median differences (off/on) were +0.52%/-3.49% for empty XXH3, -0.52%/-6.11% for 64 B SHA-256, +0.79%/+0.81% for 4 KiB XXH3 and -4.70%/-1.79% for 128 KiB XXH3. All paired ranges crossed zero, including the apparent 64 B improvement with OPcache (range -17.38% to +0.98%). /tmp results were also mixed. Do not retain a process-lifetime closure solely for this unconfirmed speedup.
+
+These were isolated local PHP diagnostics with JIT disabled, not full package/Pest/Composer verification. The local object fixtures do not establish PSR implementation conformance. The current shared hash loop and FileHasher diagnostic scopes remain unchanged; no new public APIs, production files, package pins or quality thresholds were modified. Residual short-stream/capped-read performance costs remain open. No release or main merge.
+
 ### Adaptive writer state and exception-scope experiment (2026-12-12)
 
 The current reference is the full-progress-first shared writer kernel (native writer source blob `9071a27af40d08e2c527d6ab5b84eabb15b135fa`). Three local PHP 8.4.24 models were compared against its reproduced loop: compact request state (reuse the actual offered length in place of a separate size variable), a single outer transport-exception scope (invalid progress leaves that scope before throwing), and both combined. The compact model relies on the invariant that a complete short tail terminates; partial progress resets the next request to the accepted size. The outer-scope model additionally widens the protected region to include local loop bookkeeping, so trace parity alone is not sufficient justification to adopt it.
