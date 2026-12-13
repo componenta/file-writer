@@ -1,5 +1,89 @@
 # Coordinated stream I/O candidate verification
 
+## Current acceptance checkpoint
+
+This section supersedes the older status statements below. Historical measurements and decisions are retained for traceability. The coordinated work is still on integration branches; no release or main merge has been performed.
+
+| Package | Current coordinated revision | Resolver version (not a release) | Package verification |
+| --- | --- | --- | --- |
+| resource-stream-reader | [cbc194e](https://github.com/componenta/resource-stream-reader/commit/cbc194e1835ebbd27543b27f6b665396fa636bae) | 2.0.0 | [CI 4/4](https://github.com/componenta/resource-stream-reader/actions/runs/48920411027), 48 package tests; combined shared-kernel suite 89 tests, 97.19% mutation score |
+| stream-reader | [5fca17c](https://github.com/componenta/stream-reader/commit/5fca17cd8b762a03548014ca6975983b2e2d3211) | 1.2.0 | [CI 4/4](https://github.com/componenta/stream-reader/actions/runs/48920457159), 161 tests, 100% reported mutation score |
+| file-reader | [5a2e141](https://github.com/componenta/file-reader/commit/5a2e141a3a3f1945b3b2d106194a052ec6b1c7a9) | 1.1.0 | [CI 4/4](https://github.com/componenta/file-reader/actions/runs/48920455913), 203 tests, 94.87% reported mutation score |
+| resource-stream-writer | [02fb20f](https://github.com/componenta/resource-stream-writer/commit/02fb20fd89888d9be72239afe244cdbe27964c59) | 1.1.0 | [CI 4/4](https://github.com/componenta/resource-stream-writer/actions/runs/48971755519), 23 tests, 97.48% reported mutation score, native-only runtime verified |
+| stream-writer | [a7aeb01](https://github.com/componenta/stream-writer/commit/a7aeb01c14bdabc367400a0deb2eda320789e89d) | 1.1.0 | [CI 4/4](https://github.com/componenta/stream-writer/actions/runs/48971772697), 29 tests, 100% reported mutation score |
+| file-writer | [6905ce0](https://github.com/componenta/file-writer/commit/6905ce0687eb810c3998e3747e3734728c829148) | 1.0 development alias | [Exact-pin CI 4/4](https://github.com/componenta/file-writer/actions/runs/48979028238), 208 Linux tests / 987 assertions (21 skipped); [physical mutation 468/508 (92.13% strict)](https://github.com/componenta/file-writer/actions/runs/48979028220). |
+| hasher | [ac651cb](https://github.com/componenta/hasher/commit/ac651cb6e83514389d18d274a19843a4bc18e9b1) | 1.0.2 | [CI 2/2](https://github.com/componenta/hasher/actions/runs/48977783696), 28 tests, 93.10% reported mutation score |
+| file-hasher | [99b7911](https://github.com/componenta/file-hasher/commit/99b7911e862ede8b279093b4c8e23c7d4540f132) | 1.0.1 | [CI 4/4](https://github.com/componenta/file-hasher/actions/runs/48978564192), 66 Linux tests; [physical mutation 134/135 (99.26%)](https://github.com/componenta/file-hasher/actions/runs/48978564033) |
+| stream-iterator | [f5dfeaf](https://github.com/componenta/stream-iterator/commit/f5dfeafdde3be6d90733e653edd00921b063e8b3) | 1.0.1 | [Package CI](https://github.com/componenta/stream-iterator/actions/runs/48147982264) and prior integrated consumer contracts passed |
+
+**Correctness:** [preceding full integration](https://github.com/componenta/file-writer/actions/runs/48977932204) passed 4/4, including 80 additional consumer assertions, the independent model (760 steps, 59,743 checks per native width), actual i386 tests and source identity/namespace ambiguity checks. The final new FileHasher test-only pin is in [6905ce0](https://github.com/componenta/file-writer/commit/6905ce0687eb810c3998e3747e3734728c829148); [CI](https://github.com/componenta/file-writer/actions/runs/48979028238) passed all four Linux/Windows PHP 8.4/8.5 jobs; Linux logs confirm 208 passed / 987 assertions (21 skipped), 80 consumer checks, and 760 steps / 59,743 exact model checks on each native width. [Physical mutation replay](https://github.com/componenta/file-writer/actions/runs/48979028220) confirmed 447 Linux kills plus 21 Windows kills, 468/508 strict (92.13%); 39 survived and one invalid mutant remain in the denominator. The subsequent documentation-only revision [`15abc2e`](https://github.com/componenta/file-writer/commit/15abc2ee2eb68ae0eb505b96964d12280e37e099) also passed [CI](https://github.com/componenta/file-writer/actions/runs/48979147149) and [physical mutation](https://github.com/componenta/file-writer/actions/runs/48979147159). Existing quality thresholds are unchanged. Mutation percentages use the respective repository's established runner and denominator; do not aggregate them as one coverage score.
+
+**Architecture:** one canonical StreamReadMode, shared read blocks and cursor lifecycle, shared adaptive complete-write loop, and one shared checked hash loop. Keep StreamIterator's manual readiness-driven behavior and raw read boundaries, Hasher's distinct successful rewind contract, and FileHasher's descriptor/diagnostic ownership. These are not redundant public contracts. Native reader/writer remain independent of PSR at runtime; FileHasher's existing hash-branch dependency on Hasher transitively brings the PSR interface.
+
+**Performance:** 41 stream I/O and 14 hash workloads with exact source comparisons, both OPcache modes, and separate tmpfs controls. Accepted reader and native writer optimizations remain. PSR tiny partial writes and short/capped stream hashes retain measurable overhead against the original independent implementations. The performance acceptance is therefore not complete; do not describe the full graph as regression-free. Keep the existing implementation unless a further candidate shows a reproducible net benefit without duplicating algorithms or changing observable behavior. No release authorization.
+
+### Exact-pin performance confirmation (2026-12-12)
+
+The Linux logs from the exact-pin CI above confirm the residual overhead against original independent sources. Ratio of the reported median candidate latency to the reported median baseline latency, minus one (not the median of paired changes):
+
+| Workload | PHP 8.4.28 OPcache off / on | PHP 8.5.13 OPcache off / on |
+| --- | --- | --- |
+| Concrete PSR 4 KiB write, 1-byte acceptance | +14.3% / +18.7% | +14.5% / +13.5% |
+| Concrete PSR 4 KiB write, 31-byte acceptance | +12.7% / +18.1% | +11.9% / +13.6% |
+| Concrete PSR 4 KiB capped hash, 31-byte reads | +11.6% / +14.3% | +10.5% / +9.8% |
+| Concrete PSR 4 KiB capped XXH3, 31-byte reads | +9.4% / +14.6% | +10.2% / +12.0% |
+
+These are workload-specific latency measurements, not application-wide throughput regressions. All four scenarios are slower in all four configurations; the successful benchmark job is not performance acceptance. Existing correctness and mutation gates passed, but the performance gate remains open. Do not trade away validation, binary fidelity, error semantics, request bounds, or a single shared algorithm merely to improve these figures. This documentation update does not modify production sources or authorize a release.
+
+## Latest test and optimization decisions
+
+### Hash block-length and diagnostic-handler experiments (2026-12-12)
+
+The shared Hasher loop was reconstructed from the retrieved source at blob `c3431e2d71a54df27e2ebd8dd257a4b92f71efd9`. Its executable body is unchanged from the reference; the local copy initially omitted one blank PHPDoc line, restored to verify the exact Git blob identity. Three alternatives replace the empty-string comparison with a measured integer length, move the zero-length check ahead of the oversize check, or explicitly prioritize the valid nonempty block. All retain the same EOF/read dispatch, failure factory and shared algorithm.
+
+On PHP 8.4.24, 11 payload lengths, 3 request sizes, 3 caps, 2 EOF policies, 2 failure-factory choices and 19 normal/fault schedules (including false, empty, empty-at-EOF, oversized return and injected read/EOF exceptions) produced 7,524 object-model cases per candidate, 22,572 comparisons per OPcache mode and 45,144 total. All matched the reference's call trace, accepted position, digest, failure-factory messages and exception identity; accepted-prefix digests were also checked independently. The false-return schedule is synthetic, not a valid PSR-7 return type. Native php://memory checks covered 6 sizes, 3 block sizes and 2 initial positions for all four implementations: 144 executions per mode, 288 total. All matched independent hashes of the remaining bytes and final cursor/ownership.
+
+Eight balanced rotated/reversed rounds covered seven workloads per OPcache mode using real native memory resources and concrete capped memory-backed objects. The final digest and cursor were checked outside each timed interval. Selected median paired latency differences relative to the reference (negative is faster):
+
+| Workload | Reuse length off/on | Zero first off/on | Guarded fast path off/on |
+| --- | --- | --- | --- |
+| Object SHA-256, 64 B | +2.12% / -2.24% | -0.09% / -0.55% | +4.86% / -1.22% |
+| Object XXH3, 4 KiB, 1 B cap | +2.46% / -1.42% | +0.97% / -1.91% | +4.38% / -3.68% |
+| Object SHA-256, 4 KiB, 31 B cap | +2.08% / +2.36% | +2.46% / +3.23% | +1.77% / +2.61% |
+| Object XXH3, 4 KiB, 31 B cap | +2.75% / -0.45% | +1.16% / -4.81% | +4.43% / -4.08% |
+| Object XXH3, 128 KiB | +0.95% / +3.94% | -0.60% / +3.91% | +0.81% / +0.24% |
+| Native SHA-256, 64 B | +1.05% / +1.12% | +1.54% / +3.96% | +3.60% / +4.59% |
+
+For the 31-byte XXH3 workload without OPcache, all eight pairs were slower for each candidate; with OPcache all three paired ranges crossed zero. No variant is adopted.
+
+A separate FileHasher experiment used the exact reconstructed production source at Git blob `0bff20245a0df9f071a23fbccce9cd2fadc2d413` and the verified shared hash source. The candidate caches only the stateless warning-handler closure in a method-local static, retaining the existing error-handler mask and per-operation install/restore scope. Local copies of the package interfaces and exception types supplied the minimal runtime dependencies. Public hashFile diagnostics compared 64 regular-file/URI/algorithm combinations, 3 missing/non-file/invalid-algorithm cases and 9 custom-wrapper cases (normal, nested hashing, failed/warning open, warning/stalled/failed read, warning close, simultaneous read and close warnings). All 76 cases per OPcache mode (152 comparisons total) matched digests, exception chains, warning severity/location and wrapper call sequences. Diagnostic source filenames were normalized only for the renamed local comparison class; the caller's original error handler was checked after every operation. This is not a full Pest run.
+
+Eight alternating paired rounds on each of /tmp and /dev/shm compared four file sizes and two OPcache modes using the public FileHasher operation. On tmpfs the median differences (off/on) were +0.52%/-3.49% for empty XXH3, -0.52%/-6.11% for 64 B SHA-256, +0.79%/+0.81% for 4 KiB XXH3 and -4.70%/-1.79% for 128 KiB XXH3. All paired ranges crossed zero, including the apparent 64 B improvement with OPcache (range -17.38% to +0.98%). /tmp results were also mixed. Do not retain a process-lifetime closure solely for this unconfirmed speedup.
+
+These were isolated local PHP diagnostics with JIT disabled, not full package/Pest/Composer verification. The local object fixtures do not establish PSR implementation conformance. The current shared hash loop and FileHasher diagnostic scopes remain unchanged; no new public APIs, production files, package pins or quality thresholds were modified. Residual short-stream/capped-read performance costs remain open. No release or main merge.
+
+### Adaptive writer state and exception-scope experiment (2026-12-12)
+
+The current reference is the full-progress-first shared writer kernel (native writer source blob `9071a27af40d08e2c527d6ab5b84eabb15b135fa`). Three local PHP 8.4.24 models were compared against its reproduced loop: compact request state (reuse the actual offered length in place of a separate size variable), a single outer transport-exception scope (invalid progress leaves that scope before throwing), and both combined. The compact model relies on the invariant that a complete short tail terminates; partial progress resets the next request to the accepted size. The outer-scope model additionally widens the protected region to include local loop bookkeeping, so trace parity alone is not sufficient justification to adopt it.
+
+Nineteen input lengths (including 0, 65,535, 65,536, 65,537 and 131,073 bytes), two initial request policies, nine normal/variable progress schedules, and eighteen injected failure schedules yielded 1,026 distinct object-model scenarios per candidate. All 3,078 comparisons passed in each OPcache mode (6,156 comparisons in total, repeating the same scenarios). Exact offered strings, accepted prefix, completion, exception class/message and injected throwable/previous identity were compared. The modeled false return is a synthetic transport case, not a valid PSR-7 return type. All four models also completed 76 native memory-resource cases per mode, checking exact bytes and cursor.
+
+Eight rotated/reversed rounds over seven workloads per OPcache mode used native memory resources and concrete capped memory-backed objects, with final byte and cursor verification outside the timed interval. Selected median same-round latency changes relative to the reference (negative is faster):
+
+| Workload | Compact off/on | Outer off/on | Combined off/on |
+| --- | --- | --- | --- |
+| 4 KiB, one-byte acceptance | -0.21% / -1.54% | -1.32% / +0.20% | +0.15% / +1.02% |
+| 4 KiB, 31-byte acceptance | +4.20% / +4.19% | -2.00% / +1.76% | +1.36% / +0.21% |
+| 128 KiB, 1,024-byte acceptance | -6.87% / +6.32% | -7.02% / +6.89% | -3.41% / +5.98% |
+
+Every paired range for the one-byte and 31-byte workloads crossed zero. All eight OPcache-on pairs for the compact 128 KiB case were slower (+0.37% to +14.86%). The combined model improved the OPcache-on 64-byte complete object workload in all eight rounds (-6.34% median), but not the target partial-write workloads. No candidate is adopted; retain the exact current production source and narrow exception scope. These are isolated loop diagnostics, not a full package/Pest run or release acceptance. No new behavior tests, production files, public contracts, benchmark gates, or mutation thresholds were changed. The previously recorded residual performance costs remain open.
+
+The [pinned FileHasher mutation replay](https://github.com/componenta/file-hasher/actions/runs/48977874383) confirmed 133/135. A local PHP 8.4.24 probe demonstrated that a normal publication of a replacement regular file in a child process leaves the parent's cached stat result unchanged until cache invalidation. The [new test](https://github.com/componenta/file-hasher/commit/99b7911e862ede8b279093b4c8e23c7d4540f132) models the initial unavailable inode and requires correct digest of the newly published file after the metadata retry. It checks the resulting digest, one open/close lifecycle and unchanged file contents, rather than only asserting a call to clearstatcache. The case runs on POSIX and is skipped on Windows. The package matrix passed 4/4, 66 tests / 363 assertions on Linux and PHPStan MAX. The physical mutation audit killed 134/135 on Linux, and Windows recheck confirmed the same strict score (99.26%). The only survivor decrements the file:// prefix comparison length from seven to six. For inputs reaching that comparison after the preceding scheme predicate, a matching file:/ prefix entails the second slash; no observable distinction exists. Keep the denominator and document the equivalent mutant rather than changing working code to raise the score.
+
+Two additional local hash-loop models grouped transport selection for EOF/read in a single branch, with repeated or hoisted object detection. PHP 8.4.24 executed the same 1,188 modeled PSR scenarios per candidate in each OPcache mode (2,376 comparisons per mode, 4,752 executions total). Exact read/EOF traces, cursor, accepted digest and exception outcomes matched the current implementation. Six balanced rounds used actual memory resources and memory-backed capped objects, SHA-256 and XXH3, and verified digest/position outside the timed interval. The paired-dispatch variant changed the 31-byte-cap SHA-256 workload by -3.17%/+1.78%, XXH3 by -3.94%/-2.99% and the 128 KiB PSR XXH3 workload by -6.08%/-3.64% (OPcache ON/OFF); all of these ranges crossed zero. Hoisted dispatch slowed native short SHA-256 by +9.79% with OPcache (all pairs slower). No variant is adopted; no production code changed. These local models are not full-package benchmarks.
+
+## Historical checkpoints (chronological evidence)
+
 FileWriter baseline `b14d0adbe53fb0211043292edd8725c185040e7d`. No production code change; this package already delegates native write operations.
 
 | Package | Exact source | CI path version |
