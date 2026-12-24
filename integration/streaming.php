@@ -112,7 +112,7 @@ try {
 
     // Exercise every checked reader and hasher on input twice the memory limit.
     // The digest oracle above never collects more than a single generated chunk.
-    checkStreaming((new FileHasher())->hashFile($path) === $expected, 'Checked file hash differs.');
+    checkStreaming((new FileHasher())->hashFile($path)->hex === $expected, 'Checked file hash differs.');
     verifyChunks(FileReader::readChunks($path, CHUNK_BYTES), $expected, 'File reader');
 
     $read = fopen($path, 'rb');
@@ -124,7 +124,7 @@ try {
         $stream = Utils::streamFor($read);
         verifyChunks(StreamReader::readChunks($stream, CHUNK_BYTES), $expected, 'PSR reader');
         checkStreaming($stream->tell() === 0, 'PSR reader failed to restore the position.');
-        checkStreaming((new Hasher())->hash($stream) === $expected, 'Checked PSR hash differs.');
+        checkStreaming((new Hasher())->hash($stream)->hex === $expected, 'Checked PSR hash differs.');
         checkStreaming($stream->tell() === 0, 'Hasher failed to rewind.');
         verifyChunks(new StreamIterator($stream, CHUNK_BYTES), $expected, 'Stream iterator');
     } finally {

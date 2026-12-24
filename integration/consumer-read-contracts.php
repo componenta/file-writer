@@ -93,7 +93,7 @@ probeConsumer($payload, $schedule, static function ($stream, $inner, $state) use
 });
 probeConsumer($payload, $schedule, static function ($stream, $inner, $state) use ($payload): void {
     $inner->seek(2);
-    sameConsumer((new Hasher())->hash($stream), hash('sha256', $payload), 'Hasher digests complete binary content');
+    sameConsumer((new Hasher())->hash($stream)->hex, hash('sha256', $payload), 'Hasher digests complete binary content');
     sameConsumer($inner->tell(), 0, 'Hasher rewinds after success');
     sameConsumer($state->rewinds, 2, 'Hasher rewinds before and after success');
     sameConsumer($state->emptyAtEof, true, 'Hasher accepts EOF established by read');

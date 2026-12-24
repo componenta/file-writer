@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Componenta\Lock\LockMode;
 use Componenta\Stdlib\Exception\FileWriteDestinationExistsException;
 use Componenta\Stdlib\Exception\FileWriteLimitException;
 use Componenta\Stdlib\Exception\ResourceStreamReadSizeLimitException;
@@ -15,7 +16,6 @@ use Componenta\Stdlib\FileReader;
 use Componenta\Stdlib\FileWriteOptions;
 use Componenta\Stdlib\FileWriter;
 use Componenta\Stdlib\Hasher;
-use Componenta\Stdlib\LockMode;
 use Componenta\Stdlib\ResourceStreamReader;
 use Componenta\Stdlib\ResourceStreamWriter;
 use Componenta\Stdlib\StreamIterator;
@@ -216,7 +216,7 @@ try {
                         break;
                     case 9:
                         $algorithm = $i % 2 === 0 ? 'sha512' : 'xxh3';
-                        same((new Hasher($algorithm))->hash($psr), hash($algorithm, $model), 'PSR short-read hash');
+                        same((new Hasher($algorithm))->hash($psr)->hex, hash($algorithm, $model), 'PSR short-read hash');
                         same($psr->tell(), 0, 'hasher success rewind');
                         $iterator = new StreamIterator($psr, 257);
                         $at = 0;
@@ -279,7 +279,7 @@ try {
                 same(FileReader::readTail($path, 37), substr($model, -37), 'file tail');
                 same(FileReader::readRange($path, 9, 41), substr($model, 9, 41), 'file absolute range');
                 same(iterator_to_array(FileReader::readLines($path)), linesOf($model), 'file LF lines');
-                same((new FileHasher())->hashFile($path), hash('sha256', $model), 'file digest');
+                same((new FileHasher())->hashFile($path)->hex, hash('sha256', $model), 'file digest');
                 same(glob($directory . DIRECTORY_SEPARATOR . '.componenta-write-*'), [], 'no orphan temporary files');
             }
             rejects(FileWriteDestinationExistsException::class, static fn () => FileWriter::create($path, 'wrong'), 'exclusive create');

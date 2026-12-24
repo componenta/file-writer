@@ -49,7 +49,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/file-hasher
-          ref: 99b7911e862ede8b279093b4c8e23c7d4540f132
+          ref: 4cc36dcdbb029d23f29cbf7f497982d969e740f0
           path: .integration-file-hasher
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -89,7 +89,7 @@ jobs:
       - name: Verify shared namespace and reader/writer interoperability
         shell: bash
         run: |
-          composer require --dev --no-update --no-interaction 'componenta/resource-stream-reader:^2.0' 'componenta/file-reader:~1.0' 'componenta/stream-reader:^1.2' 'componenta/stream-writer:~1.0' 'componenta/stream-iterator:~1.0' 'componenta/hasher:~1.0' 'componenta/file-hasher:~1.0' 'componenta/file-lock:~1.0' 'guzzlehttp/psr7:~3.6'
+          composer require --dev --no-update --no-interaction 'componenta/resource-stream-reader:^2.0' 'componenta/file-reader:^1.1' 'componenta/stream-reader:^1.2' 'componenta/stream-writer:^1.1' 'componenta/stream-iterator:^2.0.1' 'componenta/hasher:^2.0' 'componenta/file-hasher:^1.1' 'componenta/file-lock:^2.0' 'guzzlehttp/psr7:~3.6'
           composer update --with-all-dependencies --no-interaction --prefer-dist
           for package in resource-stream-reader resource-stream-writer stream-reader stream-writer file-reader hasher file-hasher stream-iterator; do
             diff -qr ".integration-$package/src" "vendor/componenta/$package/src"
@@ -222,7 +222,7 @@ jobs:
           test "$(git -C .baseline-hasher rev-parse HEAD)" = "fa7f59c6d2e87996a3f386469b804ac22f22aee1"
           test "$(git -C .baseline-file-hasher rev-parse HEAD)" = "e296db9ea87f0a641e7478f2e59400abc89c00bb"
           test "$(git -C .integration-hasher rev-parse HEAD)" = "ac651cb6e83514389d18d274a19843a4bc18e9b1"
-          test "$(git -C .integration-file-hasher rev-parse HEAD)" = "99b7911e862ede8b279093b4c8e23c7d4540f132"
+          test "$(git -C .integration-file-hasher rev-parse HEAD)" = "4cc36dcdbb029d23f29cbf7f497982d969e740f0"
           test "$(git -C .previous-hasher rev-parse HEAD)" = "7886d2c2c1f85c3c119e7a98f406b0203a06bc41"
           test "$(git -C .previous-file-hasher rev-parse HEAD)" = "fbe9bc201fada50143ace455166339ddfda0e91f"
           php integration/benchmark-hash-consumers.php 0 "$fixture_dir"

@@ -7,7 +7,7 @@
 ## Установка
 
 ```sh
-composer require componenta/file-writer:^1.0
+composer require componenta/file-writer:^1.0.2
 ```
 
 ## Использование

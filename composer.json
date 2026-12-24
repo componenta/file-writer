@@ -5,10 +5,10 @@
     "license": "MIT",
     "require": {
         "php": "^8.4",
-        "componenta/resource-stream-writer": "^1.0"
+        "componenta/resource-stream-writer": "^1.1"
     },
     "require-dev": {
-        "pestphp/pest": "^4.0",
+        "pestphp/pest": "^4.0 || ^5.5",
         "phpbench/phpbench": "^1.7",
         "phpstan/phpstan": "^2.1"
     },
@@ -36,7 +36,8 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "1.0.x-dev"
+            "dev-main": "1.0.x-dev",
+            "dev-dev": "1.0.x-dev"
         }
     }
 }

@@ -7,7 +7,7 @@ Complete binary-safe writes, append, exclusive creation and atomic file replacem
 ## Installation
 
 ```sh
-composer require componenta/file-writer:^1.0
+composer require componenta/file-writer:^1.0.2
 ```
 
 ## Quick start

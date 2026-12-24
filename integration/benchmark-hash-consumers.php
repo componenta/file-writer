@@ -74,7 +74,7 @@ function hashWorker(string $variant, string $opcache, string $directory): array
         $fastHasher = new Hasher('xxh3');
         $fastFileHasher = new FileHasher('xxh3');
         // Expected digests are computed from the independent byte fixture.
-        // The string case is an unchanged negative control.
+        // Compare the hexadecimal representation after timing the operation.
         $cases = [
             'hash-string-64' => [static fn () => $hasher->hash($small), hash('sha256', $small), 20000, null],
             'hash-psr-64' => [static fn () => $hasher->hash($psrSmall), hash('sha256', $small), 10000, $psrSmall],
@@ -96,7 +96,7 @@ function hashWorker(string $variant, string $opcache, string $directory): array
             if ($stream !== null) {
                 $stream->seek($stream === $psrEmpty ? 0 : 1);
             }
-            checkHashBench($operation() === $expected, 'Incorrect preflight hash: ' . $name);
+            checkHashBench((string) $operation() === $expected, 'Incorrect preflight hash: ' . $name);
             if ($stream !== null) {
                 checkHashBench($stream->tell() === 0 && $stream->isReadable(), 'Incorrect preflight stream state: ' . $name);
             }
@@ -108,7 +108,7 @@ function hashWorker(string $variant, string $opcache, string $directory): array
                 $actual = $operation();
             }
             $results[$name] = (hrtime(true) - $start) / $iterations;
-            checkHashBench($actual === $expected, 'Incorrect measured hash: ' . $name);
+            checkHashBench((string) $actual === $expected, 'Incorrect measured hash: ' . $name);
             if ($stream !== null) {
                 checkHashBench($stream->tell() === 0 && $stream->isReadable(), 'Incorrect measured stream state: ' . $name);
             }

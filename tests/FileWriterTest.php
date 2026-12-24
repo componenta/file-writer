@@ -150,13 +150,9 @@ it('does not truncate while an incompatible lock is held', function (): void {
     expect(file_get_contents($this->path))->toBe('new');
 });
 
-it('rejects links, special paths and directories without changing their targets', function (): void {
+it('rejects special paths and directories without changing existing files', function (): void {
     FileWriter::create($this->path, 'old');
-    $link = $this->directory . '/link';
-    if (!function_exists('symlink') || !@symlink($this->path, $link)) {
-        $this->markTestSkipped('Symbolic links are unavailable.');
-    }
-    foreach ([$link, $this->directory, 'php://temp', "invalid\0path"] as $path) {
+    foreach ([$this->directory, 'php://temp', "invalid\0path"] as $path) {
         try {
             FileWriter::writeAtomic($path, 'new');
             $this->fail('Expected invalid destination failure.');
@@ -164,7 +160,29 @@ it('rejects links, special paths and directories without changing their targets'
             expect(file_get_contents($this->path))->toBe('old');
         }
     }
+});
+
+it('rejects a symbolic link without replacing the link or changing its target', function (): void {
+    if (!function_exists('symlink')) {
+        $this->markTestSkipped('Symbolic links are unavailable.');
+    }
+    FileWriter::create($this->path, 'old');
+    $link = $this->directory . '/link';
+    // Windows may expose symlink() without granting permission to create links.
+    if (PHP_OS_FAMILY === 'Windows') {
+        set_error_handler(fn (int $severity, string $message) => $this->markTestSkipped($message), E_WARNING);
+    }
+    try {
+        expect(symlink($this->path, $link))->toBeTrue();
+    } finally {
+        if (PHP_OS_FAMILY === 'Windows') {
+            restore_error_handler();
+        }
+    }
+
+    expect(fn () => FileWriter::writeAtomic($link, 'new'))->toThrow(\Componenta\Stdlib\Exception\FileWriteException::class);
     expect(is_link($link))->toBeTrue();
+    expect(file_get_contents($this->path))->toBe('old');
 });
 
 it('preserves existing permission bits when replacing atomically and defaults new files to private', function (): void {

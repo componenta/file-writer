@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
+use Componenta\Lock\LockMode;
 use Componenta\Stdlib\FileHasher;
 use Componenta\Stdlib\FileLock;
 use Componenta\Stdlib\FileReader;
 use Componenta\Stdlib\FileWriter;
 use Componenta\Stdlib\Hasher;
-use Componenta\Stdlib\LockMode;
 use Componenta\Stdlib\ResourceStreamReader;
 use Componenta\Stdlib\ResourceStreamWriter;
 use Componenta\Stdlib\StreamIterator;
@@ -108,8 +108,8 @@ try {
 
             foreach (['sha256', 'sha512', 'xxh3'] as $algorithm) {
                 $digest = hash($algorithm, $bytes);
-                same((new FileHasher($algorithm))->hashFile($path), $digest, 'file hash ' . $algorithm);
-                same((new Hasher($algorithm))->hash($psr), $digest, 'PSR hash ' . $algorithm);
+                same((new FileHasher($algorithm))->hashFile($path)->hex, $digest, 'file hash ' . $algorithm);
+                same((new Hasher($algorithm))->hash($psr)->hex, $digest, 'PSR hash ' . $algorithm);
                 same($psr->tell(), 0, 'hasher rewind');
             }
             $iterator = new StreamIterator($psr, $chunkSize);
