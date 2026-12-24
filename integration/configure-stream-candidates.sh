@@ -24,13 +24,13 @@ configure() {
         "$(printf '{"type":"path","url":"%s","options":{"symlink":false,"versions":{"componenta/%s":"%s"}}}' "$directory" "$package" "$version")"
 }
 
-configure resource-stream-writer 02fb20fd89888d9be72239afe244cdbe27964c59 1.1.0
+configure resource-stream-writer 6137e5e0c98a2ce697940240c53b2064a630e421 1.1.0
 if [[ "$mode" == all ]]; then
-    configure resource-stream-reader cbc194e1835ebbd27543b27f6b665396fa636bae 2.0.0
-    configure stream-reader 5fca17cd8b762a03548014ca6975983b2e2d3211 1.2.0
-    configure stream-writer a7aeb01c14bdabc367400a0deb2eda320789e89d 1.1.0
-    configure file-reader 5a2e141a3a3f1945b3b2d106194a052ec6b1c7a9 1.1.0
-    configure hasher ac651cb6e83514389d18d274a19843a4bc18e9b1 2.0.0
+    configure resource-stream-reader d238c1754baca076cd9b6818ebbb3010167a6bc4 2.0.0
+    configure stream-reader c948f904a155c02ddc445e2ea06d5db8f72a4423 1.2.0
+    configure stream-writer 67c4a4eebc8379394e0d56e6a0d8e84601c5b2de 1.1.0
+    configure file-reader 752b276fd97993d19f8027a99546f2627fc007e4 1.1.0
+    configure hasher 53fdb04d10345f87c36473f776e8c48b20fbcd22 2.0.0
     configure file-hasher 4cc36dcdbb029d23f29cbf7f497982d969e740f0 1.1.0
-    configure stream-iterator f5dfeafdde3be6d90733e653edd00921b063e8b3 2.0.1
+    configure stream-iterator 45f462bd55f6796379faf768e9434e1ba2d93eea 2.0.1
 fi

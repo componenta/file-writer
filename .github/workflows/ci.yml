@@ -13,49 +13,49 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/resource-stream-reader
-          ref: cbc194e1835ebbd27543b27f6b665396fa636bae
+          ref: d238c1754baca076cd9b6818ebbb3010167a6bc4
           path: .integration-resource-stream-reader
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: componenta/resource-stream-writer
-          ref: 02fb20fd89888d9be72239afe244cdbe27964c59
+          ref: 6137e5e0c98a2ce697940240c53b2064a630e421
           path: .integration-resource-stream-writer
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: componenta/stream-reader
-          ref: 5fca17cd8b762a03548014ca6975983b2e2d3211
+          ref: c948f904a155c02ddc445e2ea06d5db8f72a4423
           path: .integration-stream-reader
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: componenta/stream-writer
-          ref: a7aeb01c14bdabc367400a0deb2eda320789e89d
+          ref: 67c4a4eebc8379394e0d56e6a0d8e84601c5b2de
           path: .integration-stream-writer
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: componenta/file-reader
-          ref: 5a2e141a3a3f1945b3b2d106194a052ec6b1c7a9
+          ref: 752b276fd97993d19f8027a99546f2627fc007e4
           path: .integration-file-reader
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: componenta/hasher
-          ref: ac651cb6e83514389d18d274a19843a4bc18e9b1
+          ref: 53fdb04d10345f87c36473f776e8c48b20fbcd22
           path: .integration-hasher
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: componenta/file-hasher
-          ref: 4cc36dcdbb029d23f29cbf7f497982d969e740f0
+          ref: 33aac93ce42cd88940aa8fe7de30ce78756121b3
           path: .integration-file-hasher
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: componenta/stream-iterator
-          ref: f5dfeafdde3be6d90733e653edd00921b063e8b3
+          ref: 45f462bd55f6796379faf768e9434e1ba2d93eea
           path: .integration-stream-iterator
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
@@ -221,8 +221,8 @@ jobs:
           php integration/benchmark-stream-io.php 1 file-writes "$fixture_dir"
           test "$(git -C .baseline-hasher rev-parse HEAD)" = "fa7f59c6d2e87996a3f386469b804ac22f22aee1"
           test "$(git -C .baseline-file-hasher rev-parse HEAD)" = "e296db9ea87f0a641e7478f2e59400abc89c00bb"
-          test "$(git -C .integration-hasher rev-parse HEAD)" = "ac651cb6e83514389d18d274a19843a4bc18e9b1"
-          test "$(git -C .integration-file-hasher rev-parse HEAD)" = "4cc36dcdbb029d23f29cbf7f497982d969e740f0"
+          test "$(git -C .integration-hasher rev-parse HEAD)" = "53fdb04d10345f87c36473f776e8c48b20fbcd22"
+          test "$(git -C .integration-file-hasher rev-parse HEAD)" = "33aac93ce42cd88940aa8fe7de30ce78756121b3"
           test "$(git -C .previous-hasher rev-parse HEAD)" = "7886d2c2c1f85c3c119e7a98f406b0203a06bc41"
           test "$(git -C .previous-file-hasher rev-parse HEAD)" = "fbe9bc201fada50143ace455166339ddfda0e91f"
           php integration/benchmark-hash-consumers.php 0 "$fixture_dir"
