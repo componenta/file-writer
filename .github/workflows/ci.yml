@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/resource-stream-reader
-          ref: d238c1754baca076cd9b6818ebbb3010167a6bc4
+          ref: 80823471e8feb48c636d23be3d961875a2057788
           path: .integration-resource-stream-reader
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/stream-reader
-          ref: c948f904a155c02ddc445e2ea06d5db8f72a4423
+          ref: dc45962c1c160e7af694601376cabb1d4ae65d57
           path: .integration-stream-reader
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: componenta/file-reader
-          ref: 752b276fd97993d19f8027a99546f2627fc007e4
+          ref: c9f7d918b19c05ea1429867ca6139f3a763e7741
           path: .integration-file-reader
           persist-credentials: false
       - uses: actions/checkout@v4
