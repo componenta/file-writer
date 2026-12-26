@@ -3,12 +3,63 @@
 declare(strict_types=1);
 
 use Componenta\Stdlib\FileWriter;
+use Componenta\Stdlib\ResourceStreamWriter;
 use PhpBench\Attributes as Bench;
 
 #[Bench\Revs(20)]
 #[Bench\Iterations(5)]
+#[Bench\BeforeMethods('verifyWrites')]
 final class FileWriterBench
 {
+    public function verifyWrites(array $params): void
+    {
+        $size = $params['size'];
+        $content = str_repeat('x', $size);
+        foreach ([
+            'atomic' => [false, static fn (string $path) => FileWriter::writeAtomic($path, $content)],
+            'in-place' => [false, static fn (string $path) => FileWriter::write($path, $content)],
+            'create' => [false, static fn (string $path) => FileWriter::create($path, $content)],
+            'append' => [true, static fn (string $path) => FileWriter::append($path, $content)],
+            'atomic chunks' => [false, static fn (string $path) => FileWriter::writeAtomic($path, self::chunks($size, 16384))],
+            'append with rollback' => [true, static fn (string $path) => FileWriter::appendWithRollback($path, $content)],
+            'native in-place' => [false, static fn (string $path) => file_put_contents($path, $content, LOCK_EX)],
+            'native append' => [true, static fn (string $path) => file_put_contents($path, $content, FILE_APPEND | LOCK_EX)],
+            'native atomic' => [false, static fn (string $path) => self::writeNativeAtomic($path, $content)],
+            'atomic small chunks' => [false, static fn (string $path) => FileWriter::writeAtomic($path, self::chunks($size, 64))],
+        ] as $subject => [$append, $write]) {
+            $path = sys_get_temp_dir() . '/componenta-writer-bench-' . bin2hex(random_bytes(12));
+            try {
+                if ($append) {
+                    FileWriter::create($path, 'prefix');
+                }
+                $write($path);
+                $expected = $append ? 'prefix' . $content : $content;
+                if (file_get_contents($path) !== $expected) {
+                    throw new RuntimeException("Unexpected file bytes after $subject.");
+                }
+            } finally {
+                if (is_file($path)) {
+                    unlink($path);
+                }
+            }
+        }
+
+        foreach ([
+            'repeated writes' => static fn ($stream) => self::writeSmallRepeatedly($stream, $size),
+            'small chunks' => static fn ($stream) => ResourceStreamWriter::writeChunks($stream, self::chunks($size, 64)),
+        ] as $subject => $write) {
+            $stream = fopen('php://temp', 'w+b');
+            try {
+                $write($stream);
+                if (ftell($stream) !== $size || !rewind($stream) || stream_get_contents($stream) !== $content) {
+                    throw new RuntimeException("Unexpected stream bytes or cursor after $subject.");
+                }
+            } finally {
+                fclose($stream);
+            }
+        }
+    }
+
     #[Bench\ParamProviders('sizes')]
     public function benchAtomic(array $params): void
     {
@@ -65,13 +116,7 @@ final class FileWriterBench
     {
         $path = sys_get_temp_dir() . '/componenta-writer-bench-' . bin2hex(random_bytes(12));
         try {
-            FileWriter::writeAtomic($path, (static function () use ($params): Generator {
-                for ($remaining = $params['size']; $remaining > 0;) {
-                    $size = min($remaining, 16384);
-                    yield str_repeat('x', $size);
-                    $remaining -= $size;
-                }
-            })());
+            FileWriter::writeAtomic($path, self::chunks($params['size'], 16384));
         } finally {
             if (is_file($path)) {
                 unlink($path);
@@ -127,6 +172,17 @@ final class FileWriterBench
     {
         $directory = sys_get_temp_dir();
         $path = $directory . '/componenta-writer-bench-' . bin2hex(random_bytes(12));
+        try {
+            self::writeNativeAtomic($path, str_repeat('x', $params['size']));
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }
+
+    private static function writeNativeAtomic(string $path, string $content): void
+    {
         $temporary = $path . '.tmp';
         $handle = fopen($temporary, 'xb');
         if ($handle === false) {
@@ -134,7 +190,6 @@ final class FileWriterBench
         }
         try {
             try {
-                $content = str_repeat('x', $params['size']);
                 if (fwrite($handle, $content) !== strlen($content) || !fflush($handle)) {
                     throw new RuntimeException('Benchmark temporary write was incomplete.');
                 }
@@ -148,9 +203,6 @@ final class FileWriterBench
             if (is_file($temporary)) {
                 unlink($temporary);
             }
-            if (is_file($path)) {
-                unlink($path);
-            }
         }
     }
 
@@ -159,13 +211,7 @@ final class FileWriterBench
     {
         $path = sys_get_temp_dir() . '/componenta-writer-bench-' . bin2hex(random_bytes(12));
         try {
-            FileWriter::writeAtomic($path, (static function () use ($params): Generator {
-                for ($remaining = $params['size']; $remaining > 0;) {
-                    $size = min($remaining, 64);
-                    yield str_repeat('x', $size);
-                    $remaining -= $size;
-                }
-            })());
+            FileWriter::writeAtomic($path, self::chunks($params['size'], 64));
         } finally {
             if (is_file($path)) {
                 unlink($path);
@@ -178,11 +224,7 @@ final class FileWriterBench
     {
         $stream = fopen('php://temp', 'w+b');
         try {
-            for ($remaining = $params['size']; $remaining > 0;) {
-                $size = min($remaining, 64);
-                \Componenta\Stdlib\ResourceStreamWriter::write($stream, str_repeat('x', $size));
-                $remaining -= $size;
-            }
+            self::writeSmallRepeatedly($stream, $params['size']);
         } finally {
             fclose($stream);
         }
@@ -193,13 +235,7 @@ final class FileWriterBench
     {
         $stream = fopen('php://temp', 'w+b');
         try {
-            \Componenta\Stdlib\ResourceStreamWriter::writeChunks($stream, (static function () use ($params): Generator {
-                for ($remaining = $params['size']; $remaining > 0;) {
-                    $size = min($remaining, 64);
-                    yield str_repeat('x', $size);
-                    $remaining -= $size;
-                }
-            })());
+            ResourceStreamWriter::writeChunks($stream, self::chunks($params['size'], 64));
         } finally {
             fclose($stream);
         }
@@ -209,5 +245,23 @@ final class FileWriterBench
     {
         yield 'small' => ['size' => 128];
         yield 'large' => ['size' => 1048576];
+    }
+
+    private static function writeSmallRepeatedly(mixed $stream, int $remaining): void
+    {
+        while ($remaining > 0) {
+            $size = min($remaining, 64);
+            ResourceStreamWriter::write($stream, str_repeat('x', $size));
+            $remaining -= $size;
+        }
+    }
+
+    private static function chunks(int $remaining, int $chunkSize): Generator
+    {
+        while ($remaining > 0) {
+            $size = min($remaining, $chunkSize);
+            yield str_repeat('x', $size);
+            $remaining -= $size;
+        }
     }
 }
